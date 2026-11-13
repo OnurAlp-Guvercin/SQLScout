@@ -29,7 +29,7 @@ Arrow colors: **black** tool call, **blue** observation returned to the agent, *
 | Term | Meaning |
 |---|---|
 | Small model | The small model that solves the question step by step (currently `Qwen3.5-0.8B`); the model to be trained on the experience log |
-| Large model | The large model that checks the small model's answer and solves the question from scratch when the small model gets stuck (currently `Qwen3.5-9B`) |
+| Large model | The large model that checks the small model's answer and solves the question from scratch when the small model gets stuck (currently `Nemotron 3 Ultra`) |
 | Agent | The model in the loop that solves the question by calling tools: first the small model, after a handoff the large model |
 | Tool call | The single request the agent makes in one turn (e.g. `execute_sql`) |
 | Observation | The result returned to the agent after a tool call |
@@ -62,7 +62,7 @@ Arrow colors: **black** tool call, **blue** observation returned to the agent, *
 - **Small model:** Decides which tool to call at each step. Currently the local `Qwen3.5-0.8B`; the target is `Qwen3.5-4B`. Used untrained for now; later it is trained inside the harness with the experience log.
 - **Harness (plain Python, no LLM):** Runs the tools, makes the checks and the final check, decides on the handoff. It also applies the guardrails.
 - **Database (SQLite, read-only):** `execute_sql`. The correct SQL never enters the agent's context; it is used only for scoring.
-- **Large model:** Checks the small model's answer (step 7); after a handoff, solves the question from scratch with its own agent loop (step 8). Currently `Qwen3.5-9B` on the OpenRouter API; the target is a local `Qwen3.6-27B` (4-bit).
+- **Large model:** Checks the small model's answer (step 7); after a handoff, solves the question from scratch with its own agent loop (step 8). Currently `Nemotron 3 Ultra` (550B, 55B active) on NVIDIA's API; the target is a local `Qwen3.6-27B` (4-bit).
 
 ## The flow step by step
 

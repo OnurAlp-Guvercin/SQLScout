@@ -41,7 +41,7 @@ def lane_headers():
      ('db','REAL DATABASE','SQLite, read-only',
       'Exposed as the <i>execute_sql</i> tool',
       '<b>Rule:</b> every submitted answer has really been executed'),
-     ('large_model','LARGE MODEL','Qwen3.5-9B (API) · target Qwen3.6-27B',
+     ('large_model','LARGE MODEL','Nemotron 3 Ultra · target Qwen3.6-27B',
       'Checks the small model\'s answer. On a handoff, solves the question <b>from scratch</b> in the same agent loop, 10 tool calls and the same tools',
       '<b>Role:</b> approves or rejects the small model\'s answer; solves the case the small model could not, its solution becomes training data'),
     ]

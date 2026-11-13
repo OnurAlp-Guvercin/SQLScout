@@ -21,9 +21,10 @@ from harness import memory
 
 
 def load_questions(split="dev"):
-    """BIRD soruları (dev ya da train); her soru kendi veritabanının yolunu (db_path) da taşır. Train'in question_id'sini
-    training/clean_bird.py yazar (dosyadaki sırası)."""
-    with open(bird_dir(split) / f"{split}.json") as file:
+    """BIRD soruları; her soru kendi veritabanının yolunu (db_path) da taşır. Train'de birbirine en az benzeyen sorular
+    (config.TRAIN_QUESTIONS, training/distinct_train.py); question_id'lerini training/clean_bird.py yazar."""
+    path = config.TRAIN_QUESTIONS if split == "train" else config.BIRD_DEV_DIR / "dev.json"
+    with open(path) as file:
         questions = json.load(file)
     for question in questions:
         question["db_path"] = str(database_path(question["db_id"], split))
@@ -141,7 +142,6 @@ def main():
     if args.large_model_agent:  # config.py'deki "small model'i API'ye almak" tarifi
         config.SMALL_MODEL_URL = config.LARGE_MODEL_URL
         config.SMALL_MODEL = config.LARGE_MODEL
-        config.SMALL_MODEL_PROVIDERS = config.LARGE_MODEL_PROVIDERS
         config.EVAL_WORKERS = 4
 
     questions = sample(load_questions(args.split), args.limit)

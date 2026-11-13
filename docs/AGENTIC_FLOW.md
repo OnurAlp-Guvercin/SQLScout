@@ -27,7 +27,7 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 | Terim | Anlamı |
 |---|---|
 | Small model | Soruyu adım adım çözen küçük model (şu an `Qwen3.5-0.8B`); experience log'la eğitilecek model |
-| Large model | Small model'in cevabını kontrol eden ve small model takılınca soruyu sıfırdan çözen büyük model (şu an `Qwen3.5-9B`) |
+| Large model | Small model'in cevabını kontrol eden ve small model takılınca soruyu sıfırdan çözen büyük model (şu an `Nemotron 3 Ultra`) |
 | Agent | Tool çağırarak soruyu çözen döngüdeki model: önce small model, handoff'tan sonra large model |
 | Tool call | Agent'ın bir turda yaptığı tek istek (ör. `execute_sql`) |
 | Observation | Bir tool call'dan sonra agent'a dönen sonuç |
@@ -60,7 +60,7 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 - **Small model:** Her adımda hangi tool'u çağıracağına karar verir. Şu an yerel `Qwen3.5-0.8B`; hedef `Qwen3.5-4B`. Şimdilik eğitilmemiş hâliyle kullanılır; ileride experience log'la harness'ın içinde eğitilir.
 - **Harness (düz Python, LLM yok):** Tool'ları çalıştırır, kontrolleri ve final check'i yapar, handoff'a karar verir. Guardrail'leri de o uygular.
 - **Veritabanı (SQLite, salt okunur):** `execute_sql`. Doğru SQL agent'ın bağlamına hiç girmez, yalnızca puanlamada kullanılır.
-- **Large model:** Small model'in cevabını kontrol eder (adım 7); handoff'tan sonra soruyu sıfırdan, kendi agent döngüsüyle çözer (adım 8). Şu an OpenRouter API'sindeki `Qwen3.5-9B`; hedef yerel `Qwen3.6-27B` (4-bit).
+- **Large model:** Small model'in cevabını kontrol eder (adım 7); handoff'tan sonra soruyu sıfırdan, kendi agent döngüsüyle çözer (adım 8). Şu an NVIDIA API'sindeki `Nemotron 3 Ultra` (550B, 55B aktif); hedef yerel `Qwen3.6-27B` (4-bit).
 
 ## Akış adım adım
 

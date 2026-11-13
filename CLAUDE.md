@@ -6,11 +6,11 @@ Small model (küçük model) soruyu tool'larla çözer: değer arar, SQL dener, 
 
 **Durum:** Akışın 8 adımı tamam (AGENTIC_FLOW.md). Sıradaki aşama agent'ın eğitimi; yöntem henüz seçilmedi (SFT, distillation ya da RL; biri ya da birleşimi). Eğitim verisi experience log'dur: her soru, nereden çalıştırılırsa çalıştırılsın, bütün konuşmasıyla `experience/log.jsonl`'a yazılır (`agent/loop.py` `write_experience`); eğitime yalnızca `split = train` kayıtları girer. Karşılaştırmanın base'i `baseline.py`'dir (tool'suz tek SQL). Dosyaların görevleri KOD_YAPISI.md "Dosya haritası"nda.
 
-**Modeller (kullanıcı kararı):** Small model yerel `mlx_lm.server`'daki `Qwen/Qwen3.5-0.8B` (dosyaları `models/Qwen3.5-0.8B`'de); large model OpenRouter'daki `qwen/qwen3.5-9b`, bf16 sunan sağlayıcılardan biri (`LARGE_MODEL_PROVIDERS`; biri yoğunsa sıradakine geçilir). İkisinde de thinking kapalı (açıkken doğruluk düşüyor) ve temperature 0; son çağrı reddedildiyse ya da tekrarsa sıradaki adım 0.7 ile örneklenir. API kotası ve bütçe sınırlı. Large model'i yerelde çalıştırmak ya da small model'i API'ye almak `config.py`'deki yorumda. Makale rakamları en sonda yerel Qwen3.5-4B ile alınır.
+**Modeller (kullanıcı kararı):** Small model yerel `mlx_lm.server`'daki `Qwen/Qwen3.5-0.8B` (dosyaları `models/Qwen3.5-0.8B`'de); large model NVIDIA API'sindeki (build.nvidia.com, ücretsiz katman) `nvidia/nemotron-3-ultra-550b-a55b`. İkisinde de thinking kapalı (açıkken doğruluk düşüyor) ve temperature 0; son çağrı reddedildiyse ya da tekrarsa sıradaki adım 0.7 ile örneklenir. Ücretsiz katmanın sınırı hesap başına ~40 istek/dakika; istekler arasında en az 1.7 sn bırakılır (`API_MIN_INTERVAL_SECONDS`). Large model'i yerelde çalıştırmak ya da small model'i API'ye almak `config.py`'deki yorumda. Makale rakamları en sonda yerel Qwen3.5-4B ile alınır.
 
 **Deneyler (kullanıcı kararı):** Kullanıcı "deneylere başla" derse [results/DENEYLER.md](results/DENEYLER.md)'deki deneyler çalıştırılır. Bir test için 10 soru yeter (`--limit 10`); kullanıcı istemedikçe büyük ölçüm alınmaz. Kod değişikliğinin doğruluğu testlerle ve tek bir gerçek soruyla (`run.py`) gösterilir. `evaluate.py` soruları aynı anda 8 tane çalıştırır (`EVAL_WORKERS`; API'de 4). Ölçüm çıktısı bir boruya (`| grep`) verilmez, doğrudan dosyaya yazılır: boruyu okuyan süreç kapanırsa evaluate.py çöker.
 
-BIRD dev `data/bird/dev/`, BIRD train `data/bird/train/` (`train.json` ve `train_databases/`) altında (BIRD dışında veri seti yok); column profile'ları ve değer index'i `data/prepared/<db_id>/` altında (ilk çalıştırmada kurulur). Kod küçük aşamalarla yazılır ve her aşamadan sonra kullanıcının onayı beklenir. Depo: github.com/OnurAlp-Guvercin/SQLScout (push'u kullanıcı yapar; `.gitignore` `.env`, `data/`, `models/` ve `experience/`'ı dışarıda bırakır).
+BIRD dev `data/bird/dev/`, BIRD train `data/bird/train/` (`train.json`, eğitimde kullanılan alt kümesi `train_distinct.json` ve `train_databases/`) altında (BIRD dışında veri seti yok); column profile'ları ve değer index'i `data/prepared/<db_id>/` altında (ilk çalıştırmada kurulur). Kod küçük aşamalarla yazılır ve her aşamadan sonra kullanıcının onayı beklenir. Depo: github.com/OnurAlp-Guvercin/SQLScout (push'u kullanıcı yapar; `.gitignore` `.env`, `data/`, `models/` ve `experience/`'ı dışarıda bırakır).
 
 ## Dokümanlar
 
@@ -28,12 +28,13 @@ BIRD dev `data/bird/dev/`, BIRD train `data/bird/train/` (`train.json` ve `train
 |---|---|
 | `uv venv --python 3.12 && source .venv/bin/activate` | Sanal ortam (Python 3.12, SQLite FTS5 trigram ile). Sistemdeki Python 3.14 kullanılmaz |
 | `uv pip install -r requirements.txt` | Bağımlılıklar |
-| `mlx_lm.server --model models/Qwen3.5-0.8B --port 8080 --chat-template-args '{"enable_thinking":false}'` | Yerel model sunucusu (small model buraya gider; large model OpenRouter API'sine). Kullanıcı ayrı bir terminalde, proje kökünden başlatır. `--model` yolu `config.SMALL_MODEL` ile aynı olmalı; değilse sunucu modeli Hugging Face'ten indirmeye çalışır. Model dosyaları `models/`'da (git'e girmez); yoksa `hf download Qwen/Qwen3.5-0.8B --local-dir models/Qwen3.5-0.8B` (Xet takılırsa başına `HF_HUB_DISABLE_XET=1`) |
+| `mlx_lm.server --model models/Qwen3.5-0.8B --port 8080 --chat-template-args '{"enable_thinking":false}'` | Yerel model sunucusu (small model buraya gider; large model NVIDIA API'sine). Kullanıcı ayrı bir terminalde, proje kökünden başlatır. `--model` yolu `config.SMALL_MODEL` ile aynı olmalı; değilse sunucu modeli Hugging Face'ten indirmeye çalışır. Model dosyaları `models/`'da (git'e girmez); yoksa `hf download Qwen/Qwen3.5-0.8B --local-dir models/Qwen3.5-0.8B` (Xet takılırsa başına `HF_HUB_DISABLE_XET=1`) |
 | `python run.py --db <sqlite yolu> "soru" [--evidence "..."]` | Tek bir soruyu çalıştırır: agent'ın her adımını, cevabı ve cevabın gerçek sonucunu yazar |
-| `python evaluate.py --name <deney> [--split train] [--limit n] [--no-handoff] [--no-memory] [--large-model-agent]` | BIRD dev'i (`--split train`: eğitim verisi toplamak için train'i; `--limit n`: soruların sabit bir örneklemi; `--no-handoff`: ablation, large model yalnızca kontrol eder; `--no-memory`: ablation, bağlama benzer çözülmüş sorular eklenmez; `--large-model-agent`: agent de 9B, handoff'suz) çalıştırıp puanlar, `results/<deney>.jsonl`'a yazar; doğruluk, süre ve maliyeti özetler |
+| `python evaluate.py --name <deney> [--split train] [--limit n] [--no-handoff] [--no-memory] [--large-model-agent]` | BIRD dev'i (`--split train`: eğitim verisi toplamak için train'i; `--limit n`: soruların sabit bir örneklemi; `--no-handoff`: ablation, large model yalnızca kontrol eder; `--no-memory`: ablation, bağlama benzer çözülmüş sorular eklenmez; `--large-model-agent`: agent de large model, handoff'suz) çalıştırıp puanlar, `results/<deney>.jsonl`'a yazar; doğruluk, süre ve maliyeti özetler |
 | `python baseline.py --name <deney> [--model <model>] [--limit n]` | Base: aynı sorularda tool'suz tek SQL. Large model verilirse API'ye gider |
 | `python report.py results/<deney>*.jsonl` | Birden çok sonuç dosyasını (ör. tekrar koşular) tek tabloda özetler |
 | `python -m training.clean_bird` | Gold temizliği, eğitimden önce bir kez: train ve dev'de gold SQL'i çalışmayan ya da boş dönen soruları siler |
+| `python -m training.distinct_train` | Temizlenmiş train'den her veritabanının birbirine en az benzeyen %25 sorusunu `train_distinct.json`'a yazar; `--split train` bunu okur |
 | `python -m harness.prepare <sqlite yolu> "soru" ["evidence"]` | Bir sorunun başlangıç bağlamını (adım 1) yazdırır |
 | `python -m agent.llm "soru"` | Modele tek bir soru sorar; cevabı, sağlayıcıyı ve hızı yazar |
 | `pytest tests/` | Testler. `test_api_answers` API'ye gerçek bir istek atar; atlamak için `--deselect tests/test_llm.py::test_api_answers` |
@@ -58,7 +59,7 @@ BIRD dev `data/bird/dev/`, BIRD train `data/bird/train/` (`train.json` ve `train
 - **Makine Apple Silicon, 48 GB RAM, CUDA yok.** Yerel modeller `mlx-lm` ile çalışır (Qwen3.5-4B bf16: ~25 token/sn, bellek ~12 GB). Bu hızla tam BIRD deneyleri günler sürebileceği için geliştirmede large model API'de çalışır. Uzun paralel koşularda yerel sunucu GPU belleğini doldurabilir (`Insufficient Memory`); sunucuyu yeniden başlatmak çözer.
 - **Son cevap her zaman gerçekten çalıştırılır** (final check).
 - **`data/`** büyük veri setleri içindir (BIRD), **`models/`** yerel model dosyaları içindir (small model, embedding modeli); ikisi de git'e girmez, kod buraya konmaz.
-- **`.env`** gizli değerler içerir (`OPENROUTER_API_KEY`); içeriği okunmaz, yazdırılmaz. Key'i yalnızca `agent/llm.py` çalışırken okur.
+- **`.env`** gizli değerler içerir (`NVIDIA_API_KEY`); içeriği okunmaz, yazdırılmaz. Key'i yalnızca `agent/llm.py` çalışırken okur.
 
 ## Doküman kuralları
 

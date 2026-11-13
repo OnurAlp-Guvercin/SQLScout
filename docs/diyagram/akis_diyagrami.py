@@ -38,7 +38,7 @@ def lane_headers():
      ('db','GERÇEK VERİTABANI','SQLite, salt okunur',
       '<i>execute_sql</i> tool\'u olarak sunulur',
       '<b>Kural:</b> gönderilen her cevap gerçekten çalıştırılmış olur'),
-     ('large_model','LARGE MODEL','Qwen3.5-9B (API) · hedef Qwen3.6-27B',
+     ('large_model','LARGE MODEL','Nemotron 3 Ultra · hedef Qwen3.6-27B',
       'Small model\'in cevabını kontrol eder. Handoff\'ta soruyu <b>sıfırdan</b>, aynı agent döngüsüyle, 10 tool call ve aynı tool\'larla çözer',
       '<b>Rolü:</b> small model\'in cevabını onaylar ya da reddeder; çözemediği vakayı çözer, çözümü eğitim verisi olur'),
     ]

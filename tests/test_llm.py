@@ -12,20 +12,15 @@ import config
 from agent import llm
 
 
-def test_request_body_uses_config_and_disables_thinking(monkeypatch):
-    monkeypatch.setattr(config, "SMALL_MODEL_PROVIDERS", ["deepinfra", "parasail"])
+def test_request_body_uses_config_and_disables_thinking():
     body = llm.request_body([{"role": "user", "content": "hi"}], None, None, config.SMALL_MODEL)
     assert body["model"] == config.SMALL_MODEL
     assert body["temperature"] == config.TEMPERATURE
     assert body["top_p"] == config.TOP_P
     assert body["max_tokens"] == config.MAX_NEW_TOKENS
-    assert body["reasoning"] == {"enabled": False}
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
-    assert body["provider"] == {"order": ["deepinfra", "parasail"], "allow_fallbacks": False}
     assert "tools" not in body
-    monkeypatch.setattr(config, "LARGE_MODEL_PROVIDERS", None)
-    other = llm.request_body([], None, None, config.LARGE_MODEL)
-    assert other["model"] == config.LARGE_MODEL and "provider" not in other
+    assert llm.request_body([], None, None, config.LARGE_MODEL)["model"] == config.LARGE_MODEL
 
 
 def test_large_model_goes_to_its_own_address_with_the_key(monkeypatch):
@@ -52,9 +47,17 @@ def test_request_body_passes_given_values():
     assert body["tools"] == tools
 
 
-def test_local_server_needs_no_provider(monkeypatch):
-    monkeypatch.setattr(config, "SMALL_MODEL_PROVIDERS", None)
-    assert "provider" not in llm.request_body([], None, None, config.SMALL_MODEL)
+def test_api_requests_are_spaced_out(monkeypatch):
+    """Dakikadaki istek sınırına takılmamak için API istekleri arasında en az API_MIN_INTERVAL_SECONDS olur."""
+    monkeypatch.setattr(config, "API_MIN_INTERVAL_SECONDS", 0.2)
+    monkeypatch.setattr(llm, "next_turn", 0.0)
+    start = time.monotonic()
+    threads = [threading.Thread(target=llm.wait_for_turn) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert time.monotonic() - start >= 0.4  # üç istek: ikinci 0.2, üçüncü 0.4 sn sonra
 
 
 def test_api_key_is_read_from_env_file(tmp_path, monkeypatch):
@@ -125,7 +128,7 @@ def test_count_tokens():
     assert llm.count_tokens("SELECT name FROM users") > llm.count_tokens("SELECT 1")
 
 
-@pytest.mark.skipif(llm.api_key() is None, reason="API key yok (.env'de OPENROUTER_API_KEY)")
+@pytest.mark.skipif(llm.api_key() is None, reason="API key yok (.env'de NVIDIA_API_KEY)")
 def test_api_answers():
     reply = llm.chat([{"role": "user", "content": "Reply with exactly one word: OK"}], temperature=0.0,
                      model=config.LARGE_MODEL)

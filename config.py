@@ -6,7 +6,9 @@ from pathlib import Path
 # Yollar
 PROJECT_DIR = Path(__file__).parent
 BIRD_DEV_DIR = PROJECT_DIR / "data" / "bird" / "dev"
-BIRD_TRAIN_DIR = PROJECT_DIR / "data" / "bird" / "train"  # evaluate.py --split train: eğitim verisi toplamak için
+BIRD_TRAIN_DIR = PROJECT_DIR / "data" / "bird" / "train"
+TRAIN_QUESTIONS = BIRD_TRAIN_DIR / "train_distinct.json"  # evaluate.py --split train bunu okur (training/distinct_train.py)
+TRAIN_DISTINCT_RATIO = 0.25  # her veritabanından birbirine en az benzeyen soruların bu oranı seçilir
 PREPARED_DIR = PROJECT_DIR / "data" / "prepared"
 RESULTS_DIR = PROJECT_DIR / "results"
 
@@ -14,28 +16,26 @@ RESULTS_DIR = PROJECT_DIR / "results"
 SAMPLE_SEED = 0  # --limit n: soruların bu seed'le seçilmiş sabit bir örneklemi
 EVAL_WORKERS = 8  # aynı anda çalışan soru sayısı; yerel sunucu bunları batch'ler. API'de 4 (8'de 429 hatası verdi)
 
-# Modeller. Small model yerel mlx_lm.server'daki küçük Qwen3.5-0.8B'dir (komut CLAUDE.md'de);
-# large model OpenRouter API'sindeki Qwen3.5-9B'dir (handoff'tan sonra, adım 8; key .env'de). Large model'i de yerelde
-# çalıştırmak için: büyük modeli ikinci bir mlx_lm.server'da başka bir port'ta aç; LARGE_MODEL_URL = "http://127.0.0.1:8081/v1",
-# LARGE_MODEL = o modelin adı, LARGE_MODEL_PROVIDERS = None (large model small model'le aynı model olmamalı).
-# Small model'i de API'ye almak için: SMALL_MODEL_URL = LARGE_MODEL_URL, SMALL_MODEL = "qwen/qwen3.5-9b", SMALL_MODEL_PROVIDERS = LARGE_MODEL_PROVIDERS,
-# EVAL_WORKERS = 4 ve HANDOFF = False (evaluate.py --large-model-agent hepsini yapar): small model large model'le aynı model olunca kendine devretmesin,
-# large model yalnızca cevabı kontrol etsin. Makale rakamları sonda yerel Qwen3.5-4B ile alınır.
+# Modeller. Small model yerel mlx_lm.server'daki küçük Qwen3.5-0.8B'dir (komut CLAUDE.md'de); large model NVIDIA API'sindeki
+# (build.nvidia.com, ücretsiz katman) Nemotron 3 Ultra'dır (adım 7'de kontrol, adım 8'de handoff; key .env'de). Large model'i
+# de yerelde çalıştırmak için: büyük modeli ikinci bir mlx_lm.server'da başka bir port'ta aç; LARGE_MODEL_URL =
+# "http://127.0.0.1:8081/v1", LARGE_MODEL = o modelin adı (large model small model'le aynı model olmamalı).
+# Small model'i de API'ye almak için: SMALL_MODEL_URL = LARGE_MODEL_URL, SMALL_MODEL = LARGE_MODEL, EVAL_WORKERS = 4 ve
+# HANDOFF = False (evaluate.py --large-model-agent hepsini yapar): small model large model'le aynı model olunca kendine
+# devretmesin, large model yalnızca cevabı kontrol etsin. Makale rakamları sonda yerel Qwen3.5-4B ile alınır.
 SMALL_MODEL_URL = "http://127.0.0.1:8080/v1"  # small model'in adresi
-LARGE_MODEL_URL = "https://openrouter.ai/api/v1"  # large model'in adresi
-LLM_API_KEY_NAME = "OPENROUTER_API_KEY"  # key .env dosyasında durur; yalnızca https adreslerine gönderilir
+LARGE_MODEL_URL = "https://integrate.api.nvidia.com/v1"  # large model'in adresi
+LLM_API_KEY_NAME = "NVIDIA_API_KEY"  # key .env dosyasında durur; yalnızca https adreslerine gönderilir
 SMALL_MODEL = "models/Qwen3.5-0.8B"  # proje kökündeki klasör; mlx_lm.server'a --model ile verilen yolla aynı olmalı
-LARGE_MODEL = "qwen/qwen3.5-9b"  # handoff'tan sonra (adım 8)
-SMALL_MODEL_PROVIDERS = None  # yerel sunucuda None
-# API'de model yalnızca bunlardan birinde, bf16 çalışır; biri yoğunsa (429) sıradakine geçilir
-LARGE_MODEL_PROVIDERS = ["deepinfra", "primeintellect", "parasail"]
-TOKENIZER = "models/Qwen3.5-0.8B/tokenizer.json"  # konuşmanın token'ları (CONVERSATION_MAX_TOKENS) bununla sayılır; Qwen3.5-9B'ninkiyle aynı dosya
+LARGE_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"  # adım 7 (kontrol) ve adım 8 (handoff)
+TOKENIZER = "models/Qwen3.5-0.8B/tokenizer.json"  # konuşmanın token'ları (CONVERSATION_MAX_TOKENS) bununla sayılır; large model'in konuşmasında yaklaşık
 TEMPERATURE = 0  # small model ve large model her adımda en olası cevabı seçer
 TOP_P = 0.8
 RETRY_TEMPERATURE = 0.7  # son çağrı reddedildiyse ya da tekrarsa sıradaki adım bununla örneklenir (0'da aynısı gelir)
 MAX_NEW_TOKENS = 1024
 LLM_TIMEOUT_SECONDS = 300  # bir isteğin toplam süresi; geçerse kesilip yeniden denenir
-API_PARALLEL = 4  # API'ye aynı anda giden en fazla istek (sağlayıcılar yoğunken kuyruk ve zaman aşımı azalır)
+API_PARALLEL = 4  # API'ye aynı anda giden en fazla istek
+API_MIN_INTERVAL_SECONDS = 1.7  # API'ye giden iki istek arası en az bu kadar; ücretsiz katman hesap başına ~40 istek/dakika, bu ~35
 LLM_RETRIES = 8  # geçici hatada bekleme 5, 10, 20, ... 320 sn
 
 # Agent loop (adım 2)

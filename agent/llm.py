@@ -1,4 +1,4 @@
-"""Modele request atar ve cevabı return eder. İstekler yerel mlx_lm.server'a ya da OpenRouter API'sine gider;
+"""Modele request atar ve cevabı return eder. İstekler yerel mlx_lm.server'a ya da NVIDIA API'sine gider;
 ikisi de aynı (OpenAI) biçimi konuşur, adres config.py'de.
 Small model, large model ve base (baseline.py) hep bunu kullanır. Denemek için: python -m agent.llm "soru" """
 
@@ -17,6 +17,8 @@ from tokenizers import Tokenizer
 import config
 
 api_slots = threading.Semaphore(config.API_PARALLEL)  # API'ye aynı anda giden en fazla istek
+turn_lock = threading.Lock()  # API istekleri sırayla, aralarında API_MIN_INTERVAL_SECONDS
+next_turn = 0.0  # sıradaki API isteğinin gidebileceği en erken an (time.monotonic)
 
 
 def chat(messages, temperature=None, tools=None, model=None):
@@ -56,14 +58,8 @@ def request_body(messages, temperature, tools, model):
         "temperature": config.TEMPERATURE if temperature is None else temperature,
         "top_p": config.TOP_P,
         "max_tokens": config.MAX_NEW_TOKENS,
-        # Thinking modu kapalı: ilki OpenRouter, ikincisi yerel mlx_lm.server için.
-        "reasoning": {"enabled": False},
-        "chat_template_kwargs": {"enable_thinking": False},
-        "usage": {"include": True},  # OpenRouter request'in maliyetini de return eder
+        "chat_template_kwargs": {"enable_thinking": False},  # thinking modu kapalı (yerel sunucu ve NVIDIA API'si)
     }
-    providers = config.LARGE_MODEL_PROVIDERS if model == config.LARGE_MODEL else config.SMALL_MODEL_PROVIDERS
-    if providers:
-        body["provider"] = {"order": providers, "allow_fallbacks": False}
     if tools:
         body["tools"] = tools
     return body
@@ -77,7 +73,7 @@ def post(url, body, headers):
         try:
             answer = send(request, url)
             answer["retries"] = attempt
-            # OpenRouter sağlayıcının hatasını bazen 200 cevabının içinde verir (ör. 504 zaman aşımı).
+            # API hatayı bazen 200 cevabının içinde verir (ör. 504 zaman aşımı).
             code = (answer.get("error") or {}).get("code")
             temporary = isinstance(code, int) and (code in (408, 429) or code >= 500)
             if not temporary or last_attempt:
@@ -97,11 +93,24 @@ def post(url, body, headers):
 
 
 def send(request, url):
-    """İsteği gönderir, cevabı JSON olarak okur. API'ye (https) aynı anda en fazla API_PARALLEL istek gider."""
+    """İsteği gönderir, cevabı JSON olarak okur. API'ye (https) aynı anda en fazla API_PARALLEL istek gider ve iki istek
+    arasında en az API_MIN_INTERVAL_SECONDS olur (wait_for_turn)."""
     if url.startswith("https://"):
         with api_slots:
+            wait_for_turn()
             return read_answer(request)
     return read_answer(request)
+
+
+def wait_for_turn():
+    """API'nin dakikadaki istek sınırına (429) takılmamak için istekler sıraya girer: her istek bir öncekinden en az
+    API_MIN_INTERVAL_SECONDS sonra gider. Ör. 1.7 sn → dakikada en fazla ~35 istek."""
+    global next_turn
+    with turn_lock:
+        wait = next_turn - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        next_turn = time.monotonic() + config.API_MIN_INTERVAL_SECONDS
 
 
 def read_answer(request):

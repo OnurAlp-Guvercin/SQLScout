@@ -63,7 +63,7 @@ Every part of the flow is always on; the ablation flags are `evaluate.py --no-ha
 
 - ✅ All 8 steps of the flow, on BIRD.
 - ⏭ **Next:** training the agent inside the harness with the experience log (method open: SFT, distillation, RL or a mix).
-- ⏸ **Later:** the paper's numbers with local models (Qwen3.5-4B small model). Development runs use a local Qwen3.5-0.8B small model and a Qwen3.5-9B large model on the API.
+- ⏸ **Later:** the paper's numbers with local models (Qwen3.5-4B small model). Development runs use a local Qwen3.5-0.8B small model and Nemotron 3 Ultra as the large model on NVIDIA's API (build.nvidia.com, free tier).
 
 ## Running
 
@@ -79,12 +79,14 @@ uv pip install -r requirements.txt
 #     → data/bird/train/ (train.json, train_databases/; train_databases.zip inside train.zip is unzipped there)
 # Gold cleaning, once: removes questions whose gold SQL errors or returns no rows
 python -m training.clean_bird
+# Distinct train subset, once: from each database, the 25% of questions least similar to each other (train_distinct.json)
+python -m training.distinct_train
 
 # Local models (the models/ folder is not in the repository)
 hf download Qwen/Qwen3.5-0.8B --local-dir models/Qwen3.5-0.8B
 hf download Qwen/Qwen3-Embedding-0.6B --local-dir models/Qwen3-Embedding-0.6B
 
-# Local model server for the small model (in a separate terminal); the large model uses OPENROUTER_API_KEY from .env
+# Local model server for the small model (in a separate terminal); the large model uses NVIDIA_API_KEY from .env
 mlx_lm.server --model models/Qwen3.5-0.8B --port 8080 --chat-template-args '{"enable_thinking":false}'
 
 # A single question: prints every step of the agent
