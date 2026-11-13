@@ -119,3 +119,15 @@ def test_the_header_records_what_the_memory_held_when_the_run_started():
     memory.add([{"question": "How many items?", "evidence": "", "sql": "SELECT 1", "split": "train", "run": "r",
                  "correct": True, "label": "ok"}])
     assert evaluate.memory_rows() == {"train": 1}
+
+
+def test_train_questions_already_in_the_experience_log_are_known(db, fake_model):
+    """Yarıda kalan train koşusu kaldığı yerden sürer: cevabı log'da olan soru yeniden çözülmez."""
+    replies, _ = fake_model
+    replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]
+    question = {"question_id": 3, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",
+                "SQL": "SELECT COUNT(id) FROM items"}
+    assert evaluate.already_answered("train") == set()
+    evaluate.run_one(question, split="train")
+    assert evaluate.already_answered("train") == {3} and evaluate.already_answered("dev") == set()
+

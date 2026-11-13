@@ -40,6 +40,18 @@ def sample(questions, limit):
     return [questions[number] for number in sorted(chosen)]
 
 
+def already_answered(split):
+    """Experience log'da bu split'te cevabı yazılmış soruların question_id'leri. Train'de her soru bir kez çözülür:
+    yarıda kalan koşu (elektrik, uyku, API hatası) yeniden başlatılınca kaldığı yerden sürer."""
+    answered = set()
+    if config.EXPERIENCE_LOG.exists():
+        for line in config.EXPERIENCE_LOG.read_text().splitlines():
+            record = json.loads(line)
+            if record.get("split") == split:
+                answered.add(record["question_id"])
+    return answered
+
+
 def bird_dir(split):
     return config.BIRD_TRAIN_DIR if split == "train" else config.BIRD_DEV_DIR
 
@@ -145,6 +157,9 @@ def main():
         config.EVAL_WORKERS = 4
 
     questions = sample(load_questions(args.split), args.limit)
+    if args.split == "train":  # eğitim verisi: experience log'da olan sorular yeniden çözülmez
+        answered = already_answered("train")
+        questions = [question for question in questions if question["question_id"] not in answered]
     config.RESULTS_DIR.mkdir(exist_ok=True)
     out_path = config.RESULTS_DIR / f"{args.name}.jsonl"
 
