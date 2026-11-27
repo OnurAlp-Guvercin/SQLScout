@@ -1,11 +1,12 @@
-"""harness/memory.py testleri (adım 1): benzer çözülmüş soruların seçimi ve bağlama eklenmesi. Embedding modeli
+"""harness/context/memory.py testleri (adım 1): benzer çözülmüş soruların seçimi ve bağlama eklenmesi. Embedding modeli
 yüklenmez; conftest.py'deki sahte embedding kelime paylaşımına bakar."""
 
 import json
 
 import config
-from agent import llm, loop, prompts
-from harness import memory, prepare
+from harness import agent
+from llm import client, prompts
+from harness.context import memory, prepare
 from tests.fakes import execute_reply, submit_reply
 
 COUNT_SQL = "SELECT COUNT(*) FROM items"
@@ -57,8 +58,8 @@ def test_examples_are_shown_before_the_evidence_and_question(db):
 def test_a_solved_question_helps_the_next_one(db, fake_model):
     replies, seen = fake_model
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)] * 2
-    loop.answer_question("How many items are there?", "", db)
-    loop.answer_question("How many items are there in total?", "", db)
+    agent.answer_question("How many items are there?", "", db)
+    agent.answer_question("How many items are there in total?", "", db)
     assert f"SQL: {COUNT_SQL}" not in seen[0][1]["content"]  # ilk soruda bellek boş
     assert f"SQL: {COUNT_SQL}" in seen[2][1]["content"]  # ikinci soru ilkinin cevabını görüyor
     record = json.loads(config.EXPERIENCE_LOG.read_text().splitlines()[1])
@@ -70,17 +71,17 @@ def test_the_reviewer_does_not_see_the_examples(db, fake_model, monkeypatch):
     replies, seen = fake_model
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
     reviews = []
-    fake = llm.chat
+    fake = client.chat
 
     def recording(messages, **kwargs):
-        if messages[0]["content"] == prompts.CHECK_ANSWER:
+        if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             reviews.append(messages[1]["content"])
         return fake(messages, **kwargs)
 
-    monkeypatch.setattr(llm, "chat", recording)
-    loop.answer_question("How many items are there in total?", "", db)
-    assert "Similar questions" in seen[0][1]["content"]  # small model örneği gördü
-    assert reviews and "Similar questions" not in reviews[0]  # kontrol eden large model görmedi
+    monkeypatch.setattr(client, "chat", recording)
+    agent.answer_question("How many items are there in total?", "", db)
+    assert "Similar questions" in seen[0][1]["content"]  # agent model örneği gördü
+    assert reviews and "Similar questions" not in reviews[0]  # evaluation model görmedi
 
 
 def test_without_memory_nothing_is_read_or_written(db, fake_model, monkeypatch):
@@ -88,24 +89,24 @@ def test_without_memory_nothing_is_read_or_written(db, fake_model, monkeypatch):
     memory.add([row("How many items are there?", COUNT_SQL)])
     replies, seen = fake_model
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
-    loop.answer_question("How many items are there?", "", db)
+    agent.answer_question("How many items are there?", "", db)
     assert "Similar questions" not in seen[0][1]["content"]
     assert len(memory.read_rows()) == 1  # yalnızca elle eklenen satır
 
 
 def test_an_answer_accepted_without_a_check_is_not_an_example(db, fake_model, monkeypatch):
-    """Large model'e ulaşılamazsa cevap kontrolsüz kabul edilir; memory'ye "unchecked" girer, örnek olmaz."""
+    """Evaluation model'e ulaşılamazsa cevap kontrolsüz kabul edilir; memory'ye "unchecked" girer, örnek olmaz."""
     replies, _ = fake_model
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
-    fake = llm.chat
+    fake = client.chat
 
-    def large_model_down(messages, **kwargs):
-        if messages[0]["content"] == prompts.CHECK_ANSWER:
+    def evaluation_model_down(messages, **kwargs):
+        if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             raise RuntimeError("Modele ulaşılamadı")
         return fake(messages, **kwargs)
 
-    monkeypatch.setattr(llm, "chat", large_model_down)
-    loop.answer_question("How many items are there?", "", db)
+    monkeypatch.setattr(client, "chat", evaluation_model_down)
+    agent.answer_question("How many items are there?", "", db)
     assert [row["label"] for row in memory.read_rows()] == ["unchecked"]
     assert memory.similar("How many items are there in total?", "", None) == []
 

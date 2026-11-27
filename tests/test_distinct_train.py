@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 import config
-import evaluate
+from experiments import evaluate
 from training import distinct_train
 
 

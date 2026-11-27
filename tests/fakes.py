@@ -4,12 +4,12 @@ import json
 
 
 def text_reply(text):
-    return {"text": text, "tool_calls": [], "prompt_tokens": 100, "completion_tokens": 5, "cost": 0.001}
+    return {"text": text, "tool_calls": [], "prompt_tokens": 100, "completion_tokens": 5}
 
 
 def call_reply(tool, args):
     call = {"id": "call_1", "function": {"name": tool, "arguments": json.dumps(args)}}
-    return {"text": "", "tool_calls": [call], "prompt_tokens": 100, "completion_tokens": 5, "cost": 0.001}
+    return {"text": "", "tool_calls": [call], "prompt_tokens": 100, "completion_tokens": 5}
 
 
 def execute_reply(sql):

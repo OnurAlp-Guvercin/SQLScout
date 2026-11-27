@@ -1,17 +1,18 @@
-"""harness/tools/submit.py testleri (adım 7): hatasız çalışıyor mu, large model kontrolü ve iki kez geçmeyince handoff."""
+"""harness/tools/submit.py testleri (adım 7): hatasız çalışıyor mu, evaluation model'in kararı ve iki kez geçmeyince
+agent'ın durması."""
 
 import json
 
 import config
-from agent import llm, prompts
-from agent.context import Context
+from llm import client, prompts
+from harness.agent import Context
 from harness.tools import submit
 
 
 def test_final_check_accepts_a_query_that_runs_even_if_empty(db, monkeypatch):
-    monkeypatch.setattr(submit, "large_model_review", lambda sql, context: (True, ""))
+    monkeypatch.setattr(submit, "evaluate_answer", lambda sql, context: (True, ""))
     context = Context("q", "", db)
-    assert submit.run("SELECT COUNT(*) FROM items", context) == {"done": True, "note": None, "handoff": None}
+    assert submit.run("SELECT COUNT(*) FROM items", context) == {"done": True, "note": None, "stopped": None}
     assert submit.runs_without_error("SELECT id FROM items WHERE city = 'Paris'", context) is None  # boş sonuç geçer
 
 
@@ -21,64 +22,65 @@ def test_final_check_catches_failing_queries(db):
         "Final check failed: Rejected before running: no such column: town")
 
 
-def test_second_failure_hands_over(db):
+def test_second_failure_stops_the_agent(db):
     context = Context("q", "", db)
     first = submit.run("SELECT town FROM items", context)
-    assert first["note"].startswith("Final check failed") and first["handoff"] is None
-    handoff = submit.run("SELECT town FROM items", context)["handoff"]
-    assert handoff == f"the final check failed {config.FINAL_CHECK_TRIES} times"
+    assert first["note"].startswith("Final check failed") and first["stopped"] is None
+    second = submit.run("SELECT town FROM items", context)
+    assert second["stopped"] == f"the final check failed {config.FINAL_CHECK_TRIES} times"
+    assert second["note"].endswith(f"\nStopped: the final check failed {config.FINAL_CHECK_TRIES} times.")
 
 
 def review(reason, correct):
-    """Sahte large model kontrolü: modelin JSON cevabı."""
+    """Sahte evaluation model: modelin JSON cevabı."""
     text = json.dumps({"reason": reason, "correct": correct})
-    return lambda messages, temperature=None, model=None: {"text": text, "cost": 0}
+    return lambda messages, temperature=None, model=None: {"text": text}
 
 
-def test_large_model_check_sees_the_question_sql_and_result(db, monkeypatch):
+def test_evaluation_model_sees_the_question_sql_and_result(db, monkeypatch):
     sent = {}
 
     def fake_chat(messages, temperature=None, model=None):
         sent.update(messages=messages, temperature=temperature, model=model)
-        return {"text": '{"reason": "It counts every item.", "correct": true}', "cost": 0.0001}
+        return {"text": '{"reason": "It counts every item.", "correct": true}'}
 
-    monkeypatch.setattr(llm, "chat", fake_chat)
+    monkeypatch.setattr(client, "chat", fake_chat)
     context = Context("How many items?", "", db)
     context.messages = [{}, {"content": "Database schema ... Question: How many items?"}]
-    assert submit.large_model_review("SELECT COUNT(*) FROM items", context) == (True, "It counts every item.")
-    assert sent["messages"][0]["content"] == prompts.CHECK_ANSWER
+    assert submit.evaluate_answer("SELECT COUNT(*) FROM items", context) == (True, "It counts every item.")
+    assert sent["messages"][0]["content"] == prompts.EVALUATE_ANSWER
     assert sent["messages"][1]["content"].endswith("SELECT COUNT(*) FROM items\n```\nIts result:\nColumns: COUNT(*)\n1 rows:\n150")
-    assert sent["temperature"] == 0 and sent["model"] == config.LARGE_MODEL
+    assert sent["temperature"] == 0 and sent["model"] == config.EVALUATION_MODEL
 
 
-def test_large_model_decision_is_recorded_with_its_reason(db, monkeypatch):
-    monkeypatch.setattr(llm, "chat", review("It counts rows, not cities.", False))
+def test_evaluation_is_recorded_with_its_reason(db, monkeypatch):
+    monkeypatch.setattr(client, "chat", review("It counts rows, not cities.", False))
     context = Context("How many cities?", "", db)
     context.messages = [{}, {"content": "Question: How many cities?"}]
-    assert submit.large_model_review("SELECT COUNT(*) FROM items", context) == (False, "It counts rows, not cities.")
-    assert context.large_model_checks == [{"sql": "SELECT COUNT(*) FROM items", "approved": False,
-                                       "reason": "It counts rows, not cities."}]
+    assert submit.evaluate_answer("SELECT COUNT(*) FROM items", context) == (False, "It counts rows, not cities.")
+    assert context.evaluations == [{"sql": "SELECT COUNT(*) FROM items", "approved": False,
+                                    "reason": "It counts rows, not cities."}]
 
 
-def test_answer_is_kept_when_the_large_model_cannot_be_reached(db, monkeypatch):
+def test_answer_is_kept_when_the_evaluation_model_cannot_be_reached(db, monkeypatch):
     def failing_chat(messages, temperature=None, model=None):
         raise RuntimeError("Model API hatası 429: engine_overloaded")
 
-    monkeypatch.setattr(llm, "chat", failing_chat)
+    monkeypatch.setattr(client, "chat", failing_chat)
     context = Context("How many items?", "", db)
     context.messages = [{}, {"content": "Question: How many items?"}]
-    assert submit.large_model_review("SELECT COUNT(*) FROM items", context) == (True, "")  # agent'ın cevabı kaybolmaz
-    assert context.large_model_error == "Model API hatası 429: engine_overloaded"  # kontrolün yapılmadığı kayıtlı
-    assert context.large_model_checks == []
+    assert submit.evaluate_answer("SELECT COUNT(*) FROM items", context) == (True, "")  # agent'ın cevabı kaybolmaz
+    assert context.evaluation_error == "Model API hatası 429: engine_overloaded"  # kontrolün yapılmadığı kayıtlı
+    assert context.evaluations == []
 
 
 def test_submitted_sql_is_kept_only_if_it_runs(db, monkeypatch):
-    monkeypatch.setattr(submit, "large_model_review", lambda sql, context: (False, "Wrong."))
+    monkeypatch.setattr(submit, "evaluate_answer", lambda sql, context: (False, "Wrong."))
     context = Context("q", "", db)
     submit.run("SELECT town FROM items", context)  # hata veriyor: fallback olamaz
     assert context.submitted_sql is None
     submit.run("SELECT COUNT(*) FROM items", context)  # hatasız: fallback adayı
-    assert context.submitted_sql == "SELECT COUNT(*) FROM items" and context.submitted_by == "small_model"
+    assert context.submitted_sql == "SELECT COUNT(*) FROM items"
 
 
 def test_review_is_read_from_json_even_inside_a_code_block():
@@ -87,22 +89,23 @@ def test_review_is_read_from_json_even_inside_a_code_block():
     assert submit.read_review('{"reason": "Fine.", "correct": "yes"}')[0] is False  # correct true/false değil
 
 
-def test_rejected_agent_answer_hands_over_with_the_reason(db, monkeypatch):
-    monkeypatch.setattr(llm, "chat", review("It returns an extra id column.", False))
+def test_rejected_answer_comes_back_to_the_agent_with_the_reason(db, monkeypatch):
+    monkeypatch.setattr(client, "chat", review("It returns an extra id column.", False))
     context = Context("q", "", db)
     context.messages = [{}, {"content": "Question: q"}]
     outcome = submit.run("SELECT id, city FROM items", context)
-    assert outcome["handoff"] == "a reviewer judged the submitted query to be wrong"
-    assert outcome["note"].startswith("Reviewer: It returns an extra id column.")  # agent'ın konuşmasında kalır
+    assert outcome == {"done": False, "note": submit.REVIEWER_NOTE.format(reason="It returns an extra id column."),
+                       "stopped": None}
+    assert context.final_check_fails == 1  # ret bir final check hakkı harcar
 
 
-def test_large_model_check_does_not_see_the_agent_hint(db, monkeypatch):
+def test_evaluation_model_does_not_see_the_agent_hint(db, monkeypatch):
     sent = []
-    monkeypatch.setattr(llm, "chat", lambda messages, temperature=None, model=None: sent.append(messages) or
-                        {"text": '{"reason": "Fine.", "correct": true}', "cost": 0})
+    monkeypatch.setattr(client, "chat", lambda messages, temperature=None, model=None: sent.append(messages) or
+                        {"text": '{"reason": "Fine.", "correct": true}'})
     context = Context("How many?", "", db)
     context.messages = [{}, {"content": "Question: How many?"}]
-    submit.large_model_review("SELECT COUNT(*) FROM items WHERE city = 'Paris'", context)
+    submit.evaluate_answer("SELECT COUNT(*) FROM items WHERE city = 'Paris'", context)
     assert sent[0][1]["content"].endswith("Its result:\nColumns: COUNT(*)\n1 rows:\n0")
 
 

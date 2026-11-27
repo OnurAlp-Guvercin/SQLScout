@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 import config
-from agent import llm, prompts
-from harness import memory
+from llm import client, prompts
+from harness.context import memory
 from tests.fakes import text_reply
 
 
@@ -56,15 +56,15 @@ def db(tmp_path):
 
 @pytest.fixture
 def fake_model(monkeypatch):
-    """Modelin sırayla vereceği cevapları ayarlar ve modele giden mesajları kaydeder. Large model kontrolü (adım 7) sıraya
-    girmez: sahte large model her cevabı onaylar; onaylamamayı deneyen testler submit.large_model_review'u değiştirir."""
+    """Agent model'in sırayla vereceği cevapları ayarlar ve ona giden mesajları kaydeder. Evaluation model (adım 7) sıraya
+    girmez: sahte evaluation model her cevabı onaylar; onaylamamayı deneyen testler submit.evaluate_answer'ı değiştirir."""
     replies, seen = [], []
 
     def fake_chat(messages, tools=None, temperature=None, model=None):
-        if messages[0]["content"] == prompts.CHECK_ANSWER:
+        if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             return text_reply('{"reason": "It answers the question.", "correct": true}')
         seen.append(list(messages))
         return replies.pop(0)
 
-    monkeypatch.setattr(llm, "chat", fake_chat)
+    monkeypatch.setattr(client, "chat", fake_chat)
     return replies, seen

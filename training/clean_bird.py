@@ -7,15 +7,15 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 import config
-import evaluate
-from db import sqlite_db
+from experiments import evaluate
+from harness import database
 from harness.tools.execute_sql import has_rows
 
 
 def gold_works(question, split):
     """Gold SQL hatasız çalışıp dolu bir sonuç veriyor mu?"""
     db_path = evaluate.database_path(question["db_id"], split)
-    result = sqlite_db.execute(db_path, question["SQL"], config.ANSWER_TIMEOUT_SECONDS)
+    result = database.execute(db_path, question["SQL"], config.ANSWER_TIMEOUT_SECONDS)
     return has_rows(result)
 
 

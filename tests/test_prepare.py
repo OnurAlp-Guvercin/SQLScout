@@ -1,12 +1,12 @@
-"""harness/prepare.py testleri (aşama 3): başlangıç bağlamı."""
+"""harness/context/prepare.py testleri (adım 1): başlangıç bağlamı."""
 
 from pathlib import Path
 
 import pytest
 
 import config
-from db import sqlite_schema
-from harness import prepare
+from harness import database
+from harness.context import prepare
 
 QUESTION = "Which city has the most returned items?"
 EVIDENCE = "returned refers to status = 'returned'"
@@ -73,4 +73,4 @@ def test_long_free_text_shows_no_samples(bird_db, monkeypatch):
 def test_repeated_value_description_is_written_once():
     row = {"original_column_name": "text", "column_name": "", "column_description": "The rules text of the card.",
            "value_description": "The rules text of the card"}
-    assert sqlite_schema.describe_row(row) == "The rules text of the card"
+    assert database.describe(row) == "The rules text of the card"

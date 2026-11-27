@@ -1,13 +1,13 @@
-"""evaluate.py testleri: BIRD kuralıyla puanlama, sabit alt küme ve experience log."""
+"""experiments/evaluate.py testleri: BIRD kuralıyla puanlama, sabit alt küme ve experience log."""
 
 import json
 
 import pytest
 
 import config
-import evaluate
-from agent import llm, prompts
-from harness import memory
+from experiments import evaluate
+from llm import client, prompts
+from harness.context import memory
 from tests.fakes import execute_reply, submit_reply, text_reply
 
 
@@ -44,7 +44,7 @@ def test_failing_gold_is_reported(db, fake_model):
 
 def test_gold_gets_the_long_timeout(db, monkeypatch):
     seen = []
-    monkeypatch.setattr(evaluate.sqlite_db, "execute", lambda path, sql, timeout: seen.append(timeout))
+    monkeypatch.setattr(evaluate.database, "execute", lambda path, sql, timeout: seen.append(timeout))
     gold(db, "SELECT 1")
     assert seen == [config.ANSWER_TIMEOUT_SECONDS]
 
@@ -69,34 +69,35 @@ def test_evaluation_adds_split_and_correctness_to_the_experience_log(db, fake_mo
     assert row["correct"] is True and "messages" not in row  # konuşma sonuç dosyasına girmez
 
 
-def test_evaluation_scores_the_sql_the_large_model_checked(db, fake_model):
+def test_evaluation_scores_the_sql_the_evaluation_model_judged(db, fake_model):
     replies, _ = fake_model
     replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]
     question = {"question_id": 7, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",
                 "SQL": "SELECT COUNT(id) FROM items"}
     row = evaluate.run_one(question)
-    assert row["large_model_checks"] == [{"sql": "SELECT COUNT(*) FROM items", "approved": True,
-                                      "reason": "It answers the question.", "correct": True}]
+    assert row["evaluations"] == [{"sql": "SELECT COUNT(*) FROM items", "approved": True,
+                                   "reason": "It answers the question.", "correct": True}]
 
 
-def test_large_model_checked_sql_of_another_answer_is_scored_on_its_own(db, fake_model, monkeypatch):
+def test_a_rejected_sql_is_scored_on_its_own(db, fake_model, monkeypatch):
     replies, _ = fake_model
-    replies += [execute_reply("SELECT id FROM items"), submit_reply("SELECT id FROM items")]  # small model: large model "no"
-    replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]  # large model
-    fake = llm.chat
+    replies += [execute_reply("SELECT id FROM items"), submit_reply("SELECT id FROM items")]  # evaluation model: "no"
+    replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]  # düzeltti
+    fake = client.chat
 
-    def large_model_says_no(messages, **kwargs):  # yalnızca agent'ın cevabına "no"
-        if messages[0]["content"] == prompts.CHECK_ANSWER and "SELECT id FROM items" in messages[1]["content"]:
+    def evaluation_model_says_no(messages, **kwargs):  # yalnızca ilk cevaba "no"
+        if messages[0]["content"] == prompts.EVALUATE_ANSWER and "SELECT id FROM items" in messages[1]["content"]:
             return text_reply('{"reason": "It lists ids.", "correct": false}')
         return fake(messages, **kwargs)
 
-    monkeypatch.setattr(llm, "chat", large_model_says_no)
+    monkeypatch.setattr(client, "chat", evaluation_model_says_no)
     question = {"question_id": 7, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",
                 "SQL": "SELECT COUNT(id) FROM items"}
     row = evaluate.run_one(question)
-    assert row["correct"] is True and row["answered_by"] == "large_model"
-    assert row["large_model_checks"] == [{"sql": "SELECT id FROM items", "approved": False, "reason": "It lists ids.",
-                                      "correct": False}]
+    assert row["correct"] is True and row["label"] == "ok"
+    assert row["evaluations"] == [
+        {"sql": "SELECT id FROM items", "approved": False, "reason": "It lists ids.", "correct": False},
+        {"sql": "SELECT COUNT(*) FROM items", "approved": True, "reason": "It answers the question.", "correct": True}]
 
 
 def test_a_train_question_is_logged_as_train(db, fake_model):
@@ -127,7 +128,8 @@ def test_train_questions_already_in_the_experience_log_are_known(db, fake_model)
     replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]
     question = {"question_id": 3, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",
                 "SQL": "SELECT COUNT(id) FROM items"}
-    assert evaluate.already_answered("train") == set()
-    evaluate.run_one(question, split="train")
-    assert evaluate.already_answered("train") == {3} and evaluate.already_answered("dev") == set()
+    assert evaluate.already_answered("train", "collect") == set()
+    evaluate.run_one(question, run="collect 2026-11-13 18:00:49", split="train")
+    assert evaluate.already_answered("train", "collect") == {3} and evaluate.already_answered("dev", "collect") == set()
+    assert evaluate.already_answered("train", "collect_small") == set()  # başka bir koşu soruyu yeniden çözer
 

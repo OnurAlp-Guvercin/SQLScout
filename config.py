@@ -1,5 +1,5 @@
 """Projedeki bütün sabitler. Sayılar yalnızca burada durur.
-Her değerin anlamı KOD_YAPISI.md "config.py sabitleri" tablosunda; yeni parça geldikçe dosya büyür."""
+Her değerin anlamı KOD_YAPISI.md "config.py sabitleri" tablosunda."""
 
 from pathlib import Path
 
@@ -7,29 +7,28 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).parent
 BIRD_DEV_DIR = PROJECT_DIR / "data" / "bird" / "dev"
 BIRD_TRAIN_DIR = PROJECT_DIR / "data" / "bird" / "train"
-TRAIN_QUESTIONS = BIRD_TRAIN_DIR / "train_distinct.json"  # evaluate.py --split train bunu okur (training/distinct_train.py)
+TRAIN_QUESTIONS = BIRD_TRAIN_DIR / "train_distinct.json"  # experiments.evaluate --split train bunu okur (training/distinct_train.py)
 TRAIN_DISTINCT_RATIO = 0.25  # her veritabanından birbirine en az benzeyen soruların bu oranı seçilir
 PREPARED_DIR = PROJECT_DIR / "data" / "prepared"
 RESULTS_DIR = PROJECT_DIR / "results"
 
 # Değerlendirme
 SAMPLE_SEED = 0  # --limit n: soruların bu seed'le seçilmiş sabit bir örneklemi
-EVAL_WORKERS = 8  # aynı anda çalışan soru sayısı; yerel sunucu bunları batch'ler. API'de 4 (8'de 429 hatası verdi)
+EVAL_WORKERS = 8  # aynı anda çalışan soru sayısı; yerel sunucu bunları batch'ler
+API_EVAL_WORKERS = 4  # agent model API'deyse aynı anda çalışan soru sayısı (8'de 429 hatası verdi)
 
-# Modeller. Small model yerel mlx_lm.server'daki küçük Qwen3.5-0.8B'dir (komut CLAUDE.md'de); large model NVIDIA API'sindeki
-# (build.nvidia.com, ücretsiz katman) Nemotron 3 Ultra'dır (adım 7'de kontrol, adım 8'de handoff; key .env'de). Large model'i
-# de yerelde çalıştırmak için: büyük modeli ikinci bir mlx_lm.server'da başka bir port'ta aç; LARGE_MODEL_URL =
-# "http://127.0.0.1:8081/v1", LARGE_MODEL = o modelin adı (large model small model'le aynı model olmamalı).
-# Small model'i de API'ye almak için: SMALL_MODEL_URL = LARGE_MODEL_URL, SMALL_MODEL = LARGE_MODEL, EVAL_WORKERS = 4 ve
-# HANDOFF = False (evaluate.py --large-model-agent hepsini yapar): small model large model'le aynı model olunca kendine
-# devretmesin, large model yalnızca cevabı kontrol etsin. Makale rakamları sonda yerel Qwen3.5-4B ile alınır.
-SMALL_MODEL_URL = "http://127.0.0.1:8080/v1"  # small model'in adresi
-LARGE_MODEL_URL = "https://integrate.api.nvidia.com/v1"  # large model'in adresi
+# Modeller: her modelin adı ve adresi. Yerel modeller mlx_lm.server'da (komut CLAUDE.md'de; adı, sunucuya --model ile
+# verilen proje kökündeki klasördür), diğerleri NVIDIA API'sinde (build.nvidia.com, ücretsiz katman; key .env'de). Başka
+# bir yerel model için ikinci bir mlx_lm.server'ı başka bir port'ta açıp buraya eklemek yeter. Makale rakamları sonda
+# yerel Qwen3.5-4B ile alınır.
+MODELS = {
+    "models/Qwen3.5-0.8B": "http://127.0.0.1:8080/v1",
+    "nvidia/nemotron-3-ultra-550b-a55b": "https://integrate.api.nvidia.com/v1",
+}
+AGENT_MODEL = "models/Qwen3.5-0.8B"  # agent loop'taki model (adım 2–7); experiments.evaluate ve run.py: --agent-model
+EVALUATION_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"  # final check'te cevabı değerlendiren model (adım 7); agent model'le aynı da olabilir; --evaluation-model
 LLM_API_KEY_NAME = "NVIDIA_API_KEY"  # key .env dosyasında durur; yalnızca https adreslerine gönderilir
-SMALL_MODEL = "models/Qwen3.5-0.8B"  # proje kökündeki klasör; mlx_lm.server'a --model ile verilen yolla aynı olmalı
-LARGE_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"  # adım 7 (kontrol) ve adım 8 (handoff)
-TOKENIZER = "models/Qwen3.5-0.8B/tokenizer.json"  # konuşmanın token'ları (CONVERSATION_MAX_TOKENS) bununla sayılır; large model'in konuşmasında yaklaşık
-TEMPERATURE = 0  # small model ve large model her adımda en olası cevabı seçer
+TEMPERATURE = 0  # agent model ve evaluation model her adımda en olası cevabı seçer
 TOP_P = 0.8
 RETRY_TEMPERATURE = 0.7  # son çağrı reddedildiyse ya da tekrarsa sıradaki adım bununla örneklenir (0'da aynısı gelir)
 MAX_NEW_TOKENS = 1024
@@ -39,16 +38,13 @@ API_MIN_INTERVAL_SECONDS = 1.7  # API'ye giden iki istek arası en az bu kadar; 
 LLM_RETRIES = 8  # geçici hatada bekleme 5, 10, 20, ... 320 sn
 
 # Agent loop (adım 2)
-MAX_TOOL_CALLS = 10  # small model'in ve handoff'tan sonra large model'in tool-call budget'ı; reddedilen ve bozuk çağrılar da sayılır
+MAX_TOOL_CALLS = 10  # agent'ın tool-call budget'ı; reddedilen ve bozuk çağrılar da sayılır
 BUDGET_WARNING = 2  # kalan budget her sonucun altında yazar; bu kadar kalınca "submit et" hatırlatması da eklenir
-MAX_REPEATS = 3  # aynı çağrı bu kadar kez tekrarlanırsa agent takılmış sayılır: handoff
-PROGRESS_CALLS = 6  # small model ilk bu kadar tool call'ında dolu sonuç veren bir SQL çalıştıramadıysa: handoff
-WASTED_CALLS = 5  # small model arka arkaya bu kadar çağrıyı boşa harcadıysa (okunamadı, tekrar, ret): handoff
+MAX_REPEATS = 3  # aynı çağrı bu kadar kez tekrarlanırsa agent takılmış sayılır: durur (adım 8)
 
 # Guardrail'ler (her adım)
 SHOWN_ROWS = 20  # agent'ın gördüğü en fazla satır
 SHOWN_CELL_CHARS = 100  # agent'ın gördüğü hücre başına en fazla karakter
-CONVERSATION_MAX_TOKENS = 32000  # aşılırsa en eski observation'lar tek satıra iner
 
 # Search (adım 3)
 SEARCH_RESULTS = 5
@@ -63,16 +59,13 @@ MAX_RESULT_ROWS = 100
 MAX_TOTAL_ROWS = 1_000_000  # bundan çok satır dönen sorgu hata sayılır (belleği korur); BIRD dev'in en büyük gold'u ~278 bin
 
 # Final check (adım 7)
-FINAL_CHECK_TRIES = 2  # 2 kez geçmezse handoff
-
-# Handoff (adım 8)
-HANDOFF = True  # ablation (evaluate.py --no-handoff): False ise large model yalnızca cevabı kontrol eder, hiç devralmaz
+FINAL_CHECK_TRIES = 2  # 2 kez geçmezse agent durur (adım 8)
 
 # Experience log (soru bittikten sonra): ileride agent'ın eğitim verisi
 EXPERIENCE_LOG = PROJECT_DIR / "experience" / "log.jsonl"
 
 # Memory (adım 1): daha önce doğru çözülmüş en benzer sorular bağlama eklenir
-MEMORY = True  # ablation (evaluate.py --no-memory): False ise bellek ne okunur ne yazılır
+MEMORY = True  # ablation (experiments.evaluate --no-memory): False ise bellek ne okunur ne yazılır
 MEMORY_DB = PROJECT_DIR / "experience" / "memory.sqlite"
 EMBEDDING_MODEL = "models/Qwen3-Embedding-0.6B"  # proje kökündeki klasör
 MEMORY_EXAMPLES = 3  # bağlama eklenen en fazla örnek

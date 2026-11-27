@@ -134,7 +134,7 @@
 | [SGCD 2606.12634](https://arxiv.org/abs/2606.12634) | Haz | Doğrudan self-distillation tool kullanımını bozabiliyor | Kontrol policy gradient'te kalmalı |
 | [Solving w/o Stopping 2609.37326](https://arxiv.org/abs/2609.37326) | Eyl | OPD küçük modele çözmeyi öğretiyor, durmayı öğretmiyor | Düşünme kapalı ya da kısa düşünme modu kullan |
 | [Below the Noise Floor 2608.27729](https://arxiv.org/abs/2608.27729) | Ağu | Seed'ler arası standart sapma 2.8–48.7 puan | En az 3 seed'le değerlendir |
-| [OLIVE 2609.36246](https://arxiv.org/abs/2609.36246) | Eyl | Teacher, student'ın bıraktığı durumdan devam ediyor; log-olasılık gerekmiyor | **API ile kullanılan large model için OPD alternatifi; handoff kayıtlarımız zaten bu yapıda** |
+| [OLIVE 2609.36246](https://arxiv.org/abs/2609.36246) | Eyl | Teacher, student'ın bıraktığı durumdan devam ediyor; log-olasılık gerekmiyor | **API ile kullanılan large model için OPD alternatifi** |
 | [BPM 2607.22334](https://arxiv.org/abs/2607.22334) | Tem | Farklı tokenizer'lar arasında OPD | Large model farklı aileden olursa |
 | [AMD 2608.07169](https://arxiv.org/abs/2608.07169) | Ağu | Eğitimsiz, hiyerarşik teacher belleği; en çok 4B student'lar kazanıyor | Ağırlıklara dokunmadan bilgi aktarımı |
 
@@ -225,9 +225,9 @@ Aşağıdaki değerler ilgili makalelerden alındı. Başlangıç noktasıdır, 
    - **İsteğe bağlı calibration reward:** sözel güven, sonuca göre ödüllendirilir (2610.18614).
    - Large model yalnızca tüm denemeleri başarısız olan gruplarda devreye girer ve zamanla geri çekilir (GATS, RSTG).
 
-**Handoff ve offline döngü**
-- Large model, small model'in kaldığı yerden yeni bir budget'la devam eder (OLIVE). Yalnızca çalıştırmayla doğrulanan devamlar eğitime girer, kayıp hatanın olduğu adımlara uygulanır (OVCSD, HINT-SD).
+**Offline döngü**
+- Eğitim verisi için large model, small model'in kaldığı yerden yeni bir budget'la devam eder (OLIVE). Yalnızca çalıştırmayla doğrulanan devamlar eğitime girer, kayıp hatanın olduğu adımlara uygulanır (OVCSD, HINT-SD).
 - Her turda önceki verilerle karıştırılır. Dondurulmuş önceki small model'e doğru düzenlileştirilir (ReSAIL). RL bileşeni korunur (Denser ≠ Better).
 - Yeni small model, en az 3 seed'le ve tutma testleriyle promotion gate'ten geçer (BCIT, Below the Noise Floor).
 - Ham girdiler saklanır. Temel model yükseltildiğinde large model yeniden etiketleyebilir (UpgradeBench).
-- Experience log şeması (Agentic Routing Flywheel'den): soru, split, konuşmanın tamamı (her tool call ve observation), cevap, label, doğru mu, handoff nedeni, model adları. Eğitime yalnızca train split'i girer.
+- Experience log şeması (Agentic Routing Flywheel'den): soru, split, konuşmanın tamamı (her tool call ve observation), cevap, label, doğru mu, durma nedeni, model adları. Eğitime yalnızca train split'i girer.

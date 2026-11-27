@@ -10,7 +10,7 @@ import math
 import numpy as np
 
 import config
-from harness import memory
+from harness.context import memory
 
 
 def pick_distinct(vectors, count):

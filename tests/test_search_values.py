@@ -3,7 +3,7 @@
 import sqlite3
 
 import config
-from agent.context import Context
+from harness.agent import Context
 from harness.tools import search_values
 
 
@@ -22,16 +22,9 @@ def test_nothing_found(db):
     assert search_values.find_values(db, "ab") == []
 
 
-def test_column_name_search_points_to_the_column(db):
-    context = Context("q", "", db)
-    assert search_values.run("BackupItems", context) == (
-        "No values similar to 'BackupItems' were found. search_values finds values stored in the database, not "
-        "column names. Columns with a similar name: stores.backup_item.")
-    assert search_values.run("Paris", context) == "No values similar to 'Paris' were found."
-
-
 def test_value_with_quote_is_written_as_sql():
-    assert search_values.sql_text("O'Brien") == "'O''Brien'"
+    assert search_values.show_values("brien", [("people", "name", "O'Brien")]) == \
+        "Values similar to 'brien':\n- people.name = 'O''Brien'"
 
 
 def test_short_value_is_found_exactly(db):
@@ -55,13 +48,3 @@ def test_exact_spelling_comes_first(tmp_path):
     conn.commit()
     conn.close()
     assert search_values.find_values(str(path), "Hamilton")[0] == ("drivers", "surname", "Hamilton")
-
-
-def test_similar_columns_put_the_closest_name_first(tmp_path):
-    path = tmp_path / "f1.sqlite"
-    conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE races (time TEXT, date TEXT)")
-    conn.execute("CREATE TABLE laps (time TEXT, lap_time TEXT)")
-    conn.execute("CREATE TABLE results (time TEXT, fastestLap INTEGER, fastestLapTime TEXT)")
-    conn.close()
-    assert search_values.similar_columns(str(path), "fastestLapTimes")[0] == "results.fastestLapTime"
