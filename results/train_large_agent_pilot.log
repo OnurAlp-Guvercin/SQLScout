@@ -1,8 +1,0 @@
-10/10
-Doğruluk: 6/10 = 60.00%
-Süre: 114 sn toplam, soru başına ortalama 34.2 sn
-Maliyet: $0.0000 | ortalama tool call: 4.6 | ortalama gerçek çalıştırma: 2.0 | label'lar: {'ok': 8, 'no_answer': 1, 'fallback': 1}
-Search çağrısı: 1
-Handoff: 0 (large model'in cevabı: 0)
-Large model kontrolü: 8 onay (6 doğru), 2 ret (0 aslında doğru)
-Sonuç: /Users/onur.guvercin/Desktop/AgenticAI/project/results/train_large_agent_pilot.jsonl

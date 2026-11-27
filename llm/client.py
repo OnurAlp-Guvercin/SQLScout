@@ -18,6 +18,8 @@ MAX_NEW_TOKENS = 1024
 LLM_TIMEOUT_SECONDS = 300  # bir isteğin toplam süresi; geçerse kesilip yeniden denenir
 LLM_RETRIES = 8  # geçici hatada bekleme 5, 10, 20, ... 320 sn
 
+last_api_request = 0.0  # API'ye son isteğin gönderildiği an (time.monotonic)
+
 
 def chat(messages, model=None, url=None, temperature=None, tools=None):
     """messages: [{"role", "content"}]. model ve url verilmezse agent model. Return: text, tool_calls,
@@ -26,8 +28,10 @@ def chat(messages, model=None, url=None, temperature=None, tools=None):
     url = url or config.AGENT_MODEL_URL
     headers = {"Content-Type": "application/json"}
     key = api_key()
-    if key and url.startswith("https://"):  # key yalnızca API'ye gider
-        headers["Authorization"] = f"Bearer {key}"
+    if url.startswith("https://"):  # key ve istekler arası bekleme yalnızca API'de
+        wait_for_api()
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
     start = time.monotonic()
     answer = post(url + "/chat/completions", request_body(messages, temperature, tools, model), headers)
     if "error" in answer or not answer.get("choices"):
@@ -37,6 +41,15 @@ def chat(messages, model=None, url=None, temperature=None, tools=None):
     return {"text": message.get("content") or "", "tool_calls": message.get("tool_calls") or [],
             "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
             "seconds": round(time.monotonic() - start, 2), "retries": answer.get("retries", 0)}
+
+
+def wait_for_api():
+    """API'ye son istekten bu yana config.API_REQUEST_GAP_SECONDS geçmediyse kalanı bekler."""
+    global last_api_request
+    wait = last_api_request + config.API_REQUEST_GAP_SECONDS - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    last_api_request = time.monotonic()
 
 
 def request_body(messages, temperature, tools, model):

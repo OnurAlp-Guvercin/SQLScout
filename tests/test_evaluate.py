@@ -134,3 +134,11 @@ def test_train_questions_already_in_the_experience_log_are_known(db, fake_model)
     assert evaluate.already_answered("train", "collect") == {3} and evaluate.already_answered("dev", "collect") == set()
     assert evaluate.already_answered("train", "collect_small") == set()  # başka bir koşu soruyu yeniden çözer
 
+
+def test_train_questions_come_from_train_json(tmp_path, monkeypatch):
+    (tmp_path / "train.json").write_text(json.dumps([{"question_id": 5, "db_id": "shop", "question": "q", "evidence": "",
+                                                      "SQL": "SELECT 1"}]))
+    monkeypatch.setattr(config, "BIRD_TRAIN_DIR", tmp_path)
+    questions = evaluate.load_questions("train")
+    assert [question["question_id"] for question in questions] == [5]
+    assert questions[0]["db_path"] == str(evaluate.database_path("shop", "train"))

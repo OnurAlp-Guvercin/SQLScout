@@ -23,10 +23,9 @@ SAMPLE_SEED = 0  # --limit n: soruların bu seed'le seçilmiş sabit bir örnekl
 
 
 def load_questions(split="dev"):
-    """BIRD soruları; her soru kendi veritabanının yolunu (db_path) da taşır. Train'de birbirine en az benzeyen sorular
-    (config.TRAIN_QUESTIONS, training/distinct_train.py); question_id'lerini training/clean_bird.py yazar."""
-    path = config.TRAIN_QUESTIONS if split == "train" else config.BIRD_DEV_DIR / "dev.json"
-    with open(path) as file:
+    """BIRD soruları (temizlenmiş train.json ya da dev.json); her soru kendi veritabanının yolunu (db_path) da taşır.
+    Train'in question_id'lerini training/clean_bird.py yazar."""
+    with open(bird_dir(split) / f"{split}.json") as file:
         questions = json.load(file)
     for question in questions:
         question["db_path"] = str(database_path(question["db_id"], split))

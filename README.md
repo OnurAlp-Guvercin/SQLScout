@@ -46,7 +46,7 @@ harness/      the flow, no LLM: agent.py (loop), state.py (per-question state), 
               tools/ (one file per tool)
 llm/          talking to the models: client.py, prompts.py
 experiments/  measurement: evaluate.py, baseline.py, report.py
-training/     data preparation for training: clean_bird.py, distinct_train.py
+training/     data preparation for training: clean_bird.py; SFT: sft.ipynb (Colab, Unsloth)
 tests/        no API needed, a small test database
 ```
 
@@ -67,7 +67,7 @@ Every part of the flow is always on; the ablation flag is `--no-memory` (no simi
 ## Status
 
 - ✅ All 8 steps of the flow, on BIRD.
-- ⏭ **Next:** training the agent inside the harness with the experience log (method open: SFT, distillation, RL or a mix).
+- ⏭ **Next:** training the agent with the experience log. First SFT: `training/sft.ipynb` trains the agent model with LoRA on Colab (Unsloth needs an NVIDIA GPU), only on the assistant's tool calls of Nemotron's correct, accepted conversations; RL or distillation after.
 - ⏸ **Later:** the paper's numbers with local models (Qwen3.5-4B as the agent model). Development runs use a local Qwen3.5-0.8B as the agent model and Nemotron 3 Ultra on NVIDIA's API (build.nvidia.com, free tier) as the evaluation model.
 
 ## Running
@@ -84,8 +84,6 @@ uv pip install -r requirements.txt
 #     → data/bird/train/ (train.json, train_databases/; train_databases.zip inside train.zip is unzipped there)
 # Gold cleaning, once: removes questions whose gold SQL errors or returns no rows
 python -m training.clean_bird
-# Distinct train subset, once: from each database, the 25% of questions least similar to each other (train_distinct.json)
-python -m training.distinct_train
 
 # Local models (the models/ folder is not in the repository)
 hf download Qwen/Qwen3.5-0.8B --local-dir models/Qwen3.5-0.8B
@@ -109,7 +107,7 @@ python harness/tools/search_values.py
 pytest tests/ --deselect tests/test_client.py::test_api_answers
 ```
 
-The models and their addresses are in `config.py`. The training data is kept read-only in `data/training/`.
+The models and their addresses are in `config.py`.
 
 ## Documents
 

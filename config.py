@@ -3,12 +3,14 @@ arama eşiği, gösterilen satır sayısı, zaman aşımları) o dosyanın baş�
 
 from pathlib import Path
 
-# Modeller. Agent model yerel mlx_lm.server'da (komut CLAUDE.md'de; adı, sunucuya --model ile verilen klasördür);
-# evaluation model eğitim verisini de üreten büyük model, NVIDIA API'sinde (key .env'de).
-AGENT_MODEL = "models/Qwen3.5-0.8B"
-AGENT_MODEL_URL = "http://127.0.0.1:8080/v1"
+# Modeller. Eğitim verisi toplarken agent model de evaluation model de NVIDIA API'sindeki büyük model (key .env'de).
+# Yerel agent model için: AGENT_MODEL = "models/Qwen3.5-0.8B", AGENT_MODEL_URL = "http://127.0.0.1:8080/v1"
+# (mlx_lm.server, komut CLAUDE.md'de; adı, sunucuya --model ile verilen klasördür).
+AGENT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+AGENT_MODEL_URL = "https://integrate.api.nvidia.com/v1"
 EVALUATION_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 EVALUATION_MODEL_URL = "https://integrate.api.nvidia.com/v1"
+API_REQUEST_GAP_SECONDS = 1.5  # API'ye iki istek arası en az bu kadar (ücretsiz katman ~40 istek/dakika); yerel sunucuda beklenmez
 EMBEDDING_MODEL = "models/Qwen3-Embedding-0.6B"  # memory'nin benzerlik ölçtüğü model (proje kökündeki klasör)
 
 # Agent
@@ -24,7 +26,6 @@ MEMORY_EXAMPLES = 3  # bağlama eklenen en fazla benzer çözülmüş soru
 PROJECT_DIR = Path(__file__).parent
 BIRD_DEV_DIR = PROJECT_DIR / "data" / "bird" / "dev"
 BIRD_TRAIN_DIR = PROJECT_DIR / "data" / "bird" / "train"
-TRAIN_QUESTIONS = BIRD_TRAIN_DIR / "train_distinct.json"  # --split train bunu okur (training/distinct_train.py yazar)
 PREPARED_DIR = PROJECT_DIR / "data" / "prepared"  # column profile'ları ve değer index'i
 RESULTS_DIR = PROJECT_DIR / "results"
 EXPERIENCE_LOG = PROJECT_DIR / "experience" / "log.jsonl"

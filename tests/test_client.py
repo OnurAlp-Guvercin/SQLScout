@@ -38,6 +38,21 @@ def test_each_model_goes_to_its_own_address_and_only_the_api_gets_the_key(monkey
                     ("http://127.0.0.1:8080/v1/chat/completions", config.AGENT_MODEL, None)]
 
 
+def test_api_requests_are_spaced_but_local_ones_are_not(monkeypatch):
+    clock = [100.0]
+    waits = []
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: waits.append(seconds))
+    monkeypatch.setattr(client, "last_api_request", 0.0)
+    monkeypatch.setattr(config, "API_REQUEST_GAP_SECONDS", 2)
+    monkeypatch.setattr(client, "post", lambda url, body, headers: {"choices": [{"message": {"content": "ok"}}]})
+    client.chat([], "judge", "https://api.example/v1")  # ilk API isteği: beklemez
+    clock[0] += 0.5
+    client.chat([], "judge", "https://api.example/v1")  # 0.5 sn sonra: 1.5 sn bekler
+    client.chat([], "agent", "http://127.0.0.1:8080/v1")  # yerel sunucu: beklemez
+    assert waits == [1.5]
+
+
 def test_request_body_passes_given_values():
     tools = [{"type": "function", "function": {"name": "submit"}}]
     body = client.request_body([], 0.0, tools, config.AGENT_MODEL)

@@ -13,10 +13,9 @@ Bu doküman kodun nasıl düzenlendiğini, nasıl yazılacağını ve hangi sır
 - **Framework yok, thread yok.** Harness düz bir Python döngüsüdür; hiçbir agent framework'ü kullanılmaz. Sorular sırayla çalışır: thread, lock ya da paralel çalıştırma yoktur.
 - **Import'lar dosyanın en üstünde.** Fonksiyonların ya da `if __name__ == "__main__":` bloğunun içinde import yazılmaz.
 - **Her dosya tek başına çalışır.** Çalıştırılabilen her dosyada bir `if __name__ == "__main__":` bloğu vardır; argument verilmezse dosyanın kendi içinde yazılı örnek bir train sorusuyla (trains veritabanı) çalışır. Örnekler `config.py`'de değil, kendi dosyalarındadır. IDE'de Run ve Debug düğmeleri için `.vscode/settings.json` ve `.vscode/launch.json` proje kökünü `PYTHONPATH`'e koyar.
-- **config.py kısa.** `config.py`'de yalnızca değiştirilmesi gerekebilecek ayarlar durur: model adları ve adresleri (agent, evaluation, embedding), agent'ın sınırları (`MAX_TOOL_CALLS`, `MAX_REPEATS`, `FINAL_CHECK_TRIES`), memory (`MEMORY`, `MEMORY_EXAMPLES`) ve dosyaların yeri. Bir dosyaya özgü sabitler (eşikler, zaman aşımları, gösterilen satır sayısı) o dosyanın başında durur. Sonuç dosyasının başlığına hepsi yazılır.
+- **config.py kısa.** `config.py`'de yalnızca değiştirilmesi gerekebilecek ayarlar durur: model adları ve adresleri (agent, evaluation, embedding), API istekleri arası bekleme (`API_REQUEST_GAP_SECONDS`), agent'ın sınırları (`MAX_TOOL_CALLS`, `MAX_REPEATS`, `FINAL_CHECK_TRIES`), memory (`MEMORY`, `MEMORY_EXAMPLES`) ve dosyaların yeri. Bir dosyaya özgü sabitler (eşikler, zaman aşımları, gösterilen satır sayısı) o dosyanın başında durur. Sonuç dosyasının başlığına hepsi yazılır.
 - **Terimler:** Projeye özgü teknik terimler (agent model, evaluation model, harness, final check...) kodda ve dokümanlarda İngilizce; açıklamalar Türkçe.
 - **Flag yok.** Akışın her parçası görseldeki gibi hep açıktır. Bir parçanın katkısı ölçülmek istendiğinde (ablation) o parça için bir flag eklenir. Modeller `config.py`'de seçilir.
-- **Eğitim verisi dokunulmaz.** Eğitimde kullanılacak veri `data/training/`'de, salt okunur durur (`train_log.jsonl`: experience log'un 2.166 train satırı; `train_large_agent.jsonl`: o koşunun sonuç dosyası; `memory_after_train.sqlite`: o anki memory). Hiçbir kod buraya yazmaz.
 
 ## Dosya haritası
 
@@ -25,7 +24,7 @@ config.py, run.py, debug.py
 harness/      agent.py, state.py, database.py, context/ (prepare.py, memory.py), tools/ (search_values.py, execute_sql.py, submit.py)
 llm/          client.py, prompts.py
 experiments/  evaluate.py, baseline.py, report.py, DENEYLER.md
-training/     clean_bird.py, distinct_train.py
+training/     clean_bird.py, sft.ipynb
 tests/, docs/, data/, models/, results/, experience/
 ```
 
@@ -38,22 +37,22 @@ tests/, docs/, data/, models/, results/, experience/
 | `harness/tools/search_values.py` | Adım 3 | Değer index'inde arama (FTS5 trigram + `difflib`; 3 harften kısa metinde tam eşleşme; harfleri birebir tutan önce). Birden çok kelimeli metin bulunamazsa kelimeler tek tek aranır |
 | `harness/tools/execute_sql.py` | Adım 4–6 | `run`: agent'ın `execute_sql`'i. `check`: pre-check (salt okuma, `EXPLAIN`); `column_hint` olmayan sütun notuna o adda sütunu olan tabloları ve sorgudaki tabloların sütunlarını ekler. `run_sql`: gerçek çalıştırma ya da cache; keşif 50, submit edilen ana sorgu (`answer=True`) 200 saniye; keşifteki zaman aşımı cache'e girmez. `format_result`: sonucu metne çevirir (20 satır; kırpıldıysa `TRIMMED_HINT`; boşsa ya da yalnızca 0/NULL ise `search_values` hatırlatması; evaluation model notsuz görür). `has_rows`: tek satırı yalnızca 0/NULL olan sonuç dolu sayılmaz. `sql_key`: boşlukları ve sondaki `;`'yi önemsemeyen key (cache, tekrar) |
 | `harness/tools/submit.py` | Adım 7 | `run`: agent'ın `submit`'i; iki kapı sırayla: hatasız çalışıyor mu (`runs_without_error`; geçen SQL `context.submitted_sql` olur, fallback adayı), evaluation model doğru buluyor mu (`evaluate_answer`). `fail`: geçmeyen kapının notu döner ve bir hak düşer; 2. seferde agent durur. `evaluate_answer`: ayrı context (adım 1'in memory örnekleri olmadan bağlamı, SQL ve notsuz sonuç); cevabı JSON `{"reason", "correct"}`, `read_review` okur (okunamazsa onay sayılmaz); yanlışsa gerekçe `REVIEWER_NOTE` ile agent'a döner; her karar `context.evaluations`'a yazılır. API cevap vermezse cevap kabul edilir (`evaluation_error`) |
-| `llm/client.py` | | Modele istek atar (`chat(messages, model, url)`; verilmezse agent model). Yerel `mlx_lm.server` da NVIDIA API'si de OpenAI biçimi konuşur. API'de geçici hatada (408, 429, 5xx, kopan bağlantı) bekleyip yeniden dener; yerel sunucuya bağlanılamazsa hemen hata verir. Denemek için: `python llm/client.py ["soru"]` |
+| `llm/client.py` | | Modele istek atar (`chat(messages, model, url)`; verilmezse agent model). Yerel `mlx_lm.server` da NVIDIA API'si de OpenAI biçimi konuşur. `wait_for_api`: API'ye iki istek arası en az `API_REQUEST_GAP_SECONDS`. API'de geçici hatada (408, 429, 5xx, kopan bağlantı) bekleyip yeniden dener; yerel sunucuya bağlanılamazsa hemen hata verir. Denemek için: `python llm/client.py ["soru"]` |
 | `llm/prompts.py` | | Modellerin gördüğü her şey: prompt metinleri (agent, base'in tek SQL'i, evaluation model) ve tool tanımları (`TOOLS`) |
 | `config.py` | | Tüm sabitler (aşağıdaki tablo) |
 | `run.py` | | Tek bir soruyu çalıştırır; her adımı olduğu anda yazar (terminalde renkli: agent mavi, ret kırmızı, kabul yeşil): `python run.py --db <sqlite yolu> "soru" [--evidence "..."]`; soru verilmezse dosyadaki örnek soru |
 | `debug.py` | | IDE'den `run.py`'deki örnek soruyu normal akışta çalıştırır (agent model yerel sunucuda, evaluation model API'de); experience log'a ve memory'ye yazmaz. `.vscode/launch.json`'daki ayar bunu breakpoint'le çalıştırır |
 | `harness/state.py` | | `Context`: bir soru boyunca tutulan durum (konuşma, cache, sayaçlar, evaluation model'in kararları); agent ve tool'lar kullanır |
-| `experiments/evaluate.py` | | BIRD dev'i (`--split train`: eğitim verisi toplamak için train'in alt kümesini; experience log'da aynı `--name`'le cevabı olan sorular atlanır, `already_answered`, yarıda kalan koşu kaldığı yerden sürer) çalıştırır, BIRD kuralıyla puanlar (`run_gold`: gold SQL soru başına bir kez, 200 sn; `is_correct`), experience log satırına split, `question_id` ve cevabın doğru olup olmadığını ekletir, evaluation model'in değerlendirdiği her SQL'i de puanlar (`evaluations`), sonucu yazar: `python -m experiments.evaluate --name <deney> [--split train] [--limit n] [--no-memory]` → `results/<deney>.jsonl`. Sorular sırayla çalışır; yarıda kalan train koşusu sonuç dosyasına eklenir, üzerine yazılmaz |
+| `experiments/evaluate.py` | | BIRD dev'i (`--split train`: eğitim verisi toplamak için temizlenmiş train'i; experience log'da aynı `--name`'le cevabı olan sorular atlanır, `already_answered`, yarıda kalan koşu kaldığı yerden sürer) çalıştırır, BIRD kuralıyla puanlar (`run_gold`: gold SQL soru başına bir kez, 200 sn; `is_correct`), experience log satırına split, `question_id` ve cevabın doğru olup olmadığını ekletir, evaluation model'in değerlendirdiği her SQL'i de puanlar (`evaluations`), sonucu yazar: `python -m experiments.evaluate --name <deney> [--split train] [--limit n] [--no-memory]` → `results/<deney>.jsonl`. Sorular sırayla çalışır; yarıda kalan train koşusu sonuç dosyasına eklenir, üzerine yazılmaz |
 | `experiments/baseline.py` | | Base: tool'suz tek SQL (temperature 0); API hatası olan soru `error` ile yanlış sayılır, koşu sürer: `python -m experiments.baseline --name <deney> [--model agent|evaluation] [--limit n]` → `results/<deney>.jsonl` (`agent`: yerel agent model, `evaluation`: API'deki evaluation model) |
 | `experiments/report.py` | | Bir deneyin özeti (`summary`, evaluate sonunda yazar; evaluation model'in isabeti de); birden çok sonuç dosyası için tek satırlık tablo: `python -m experiments.report [results/<deney>*.jsonl]` (verilmezse `results/` altındaki hepsi) |
 | `experiments/DENEYLER.md` | | "Deneylere başla" denince çalıştırılan deneyler |
 | `training/clean_bird.py` | | Gold temizliği, eğitimden önce bir kez: train ve dev'de gold SQL'i hata veren, zaman aşımına uğrayan ya da boş (yalnızca 0/NULL) dönen sorular json'dan silinir; train'e `question_id` (dosyadaki sıra) ekler: `python -m training.clean_bird` |
-| `training/distinct_train.py` | | Eğitim verisi toplamadan önce, bir kez: temizlenmiş train'in her veritabanından birbirine en az benzeyen soruların %25'i (`TRAIN_DISTINCT_RATIO`) `train_distinct.json`'a yazılır. `pick_distinct`: farthest point sampling (benzerlik memory'nin embedding'iyle). `mean_closest`: seçimin etkisini gösterir: `python -m training.distinct_train` |
+| `training/sft.ipynb` | | SFT, Colab'da (Unsloth NVIDIA GPU ister, Mac'te çalışmaz): experience log'un train satırlarından doğru (`correct`), kabul edilmiş (`label = ok`) ve reddedilen adımı olmayan konuşmalarıyla `Qwen3.5-0.8B`'ye LoRA. `tokenize_conversation`: konuşma adım adım kurulur; yalnızca assistant'ın tool call'ları kayba girer, bağlam ve tool sonuçları girmez. 8.192 token'dan uzun konuşmalar atılır (T4'ün belleği yüzünden), 50 soru eval'e ayrılır. Çıktı Drive'da: `lora/`, `merged/` (Mac'te `mlx_lm.server --model` ile agent model olur) ve `sft_config.json` (ayarlar, sayılar, kayıplar) |
 | `requirements.txt` | | Bağımlılıklar; her yeni paket kullanıcıya sorularak eklenir |
 | `tests/` | | Testler (API gerekmez, `test_api_answers` hariç). Test için küçük bir SQLite dosyası kod içinde oluşturulur |
 | `docs/` | | Dokümanlar (Türkçe); post-training literatürü `docs/post_training/`; akış görseli Türkçe ve İngilizce iki PNG, üreticileri `docs/diyagram/` |
-| `data/` | | Veri setleri ve hazırlanmış dosyalar; kod değil, git'e girmez. `data/bird/dev/`, `data/bird/train/` (`train.json`, `train_distinct.json`, `train_databases/`), `data/prepared/<db_id>/` (column profile'ları ve değer index'i) |
+| `data/` | | Veri setleri ve hazırlanmış dosyalar; kod değil, git'e girmez. `data/bird/dev/`, `data/bird/train/` (`train.json`, `train_databases/`), `data/prepared/<db_id>/` (column profile'ları ve değer index'i) |
 | `models/` | | Yerel model dosyaları; kod değil, git'e girmez. `models/Qwen3.5-0.8B/` (`mlx_lm.server` buradan yükler), `models/Qwen3-Embedding-0.6B/` (memory) |
 | `results/`, `experience/` | | Deney sonuçları ve experience log (aşağıda) |
 
@@ -125,7 +124,7 @@ def take_step(step, context):                                       # tek bir to
 
 ## Ayarlar ve sabitler
 
-Tablodaki her değer ya `config.py`'de ya da kullanıldığı dosyanın başındadır: model isteği `llm/client.py`; örnekleme ve kalan budget notu `harness/agent.py`; zaman aşımı, satır sınırları ve profildeki değer sayısı `harness/database.py`; agent'a gösterilen sonuç `harness/tools/execute_sql.py`; arama `harness/tools/search_values.py`; profil ayrıntıları `harness/context/prepare.py`; benzerlik eşiği `harness/context/memory.py`; örneklem `experiments/evaluate.py`; train alt kümesi oranı `training/distinct_train.py`.
+Tablodaki her değer ya `config.py`'de ya da kullanıldığı dosyanın başındadır: model isteği `llm/client.py`; örnekleme ve kalan budget notu `harness/agent.py`; zaman aşımı, satır sınırları ve profildeki değer sayısı `harness/database.py`; agent'a gösterilen sonuç `harness/tools/execute_sql.py`; arama `harness/tools/search_values.py`; profil ayrıntıları `harness/context/prepare.py`; benzerlik eşiği `harness/context/memory.py`; örneklem `experiments/evaluate.py`.
 
 | Sabit | Değer | Akıştaki yeri |
 |---|---|---|
@@ -135,7 +134,6 @@ Tablodaki her değer ya `config.py`'de ya da kullanıldığı dosyanın başınd
 | Kalan budget | Her sonucun altında yazar; son 2 hakta "submit et" hatırlatması da eklenir (`BUDGET_WARNING`) | Adım 2 |
 | Tekrar sınırı | Aynı çağrı 3. kez tekrarlanırsa agent durur (`MAX_REPEATS`). `submit` tekrar sayılmaz | Adım 2, 8 |
 | Memory | En fazla 3 benzer çözülmüş soru (`MEMORY_EXAMPLES`), benzerlik en az 0.7 (`MEMORY_MIN_SIMILARITY`: BIRD dev soruları arasında 0.7'nin altı çoğunlukla alakasız, üstü aynı tabloları paylaşıyor); `MEMORY = True`, `--no-memory` ile `False` (ne okunur ne yazılır) | Adım 1 |
-| Train alt kümesi | Her veritabanından birbirine en az benzeyen soruların %25'i (`TRAIN_DISTINCT_RATIO`); eğitim verisi yalnızca bunlarla toplanır (`TRAIN_QUESTIONS`) | |
 | Search sonuç sayısı | 5 | Adım 3 |
 | Değer index'i | 100 karakterden uzun metinler index'e girmez; bir aramada index'ten en fazla 200 aday benzerlikle sıralanır | Adım 3 |
 | Benzer yazım eşiği | `difflib` benzerliği en az 0.8 | Adım 3 |
@@ -145,7 +143,7 @@ Tablodaki her değer ya `config.py`'de ya da kullanıldığı dosyanın başınd
 | Agent'a gösterilen sonuç | En fazla 20 satır, hücre başına en fazla 100 karakter | Adım 6 |
 | Final check tekrarı | 2 kez geçmezse agent durur (`FINAL_CHECK_TRIES`) | Adım 7, 8 |
 | Model üretimi | Temperature 0 (en olası cevap); son çağrı reddedildiyse ya da tekrarsa sıradaki adım temperature 0.7 ile örneklenir (`RETRY_TEMPERATURE`); top_p 0.8; thinking modu kapalı | Adım 2, 7 |
-| Model isteği | Cevap en fazla 1024 token; bir isteğin toplam süresi en fazla 300 saniye (`LLM_TIMEOUT_SECONDS`; cevap parça parça okunur, süre dolunca kesilip yeniden denenir); geçici API hatasında (408, 429, 5xx; ücretsiz katman hesap başına ~40 istek/dakika) 8 deneme, bekleme 5 sn'den başlayıp ikiye katlanır; yerel sunucuya bağlanılamazsa hemen hata; 401/402'de (key ya da kredi) koşu durur | |
+| Model isteği | API'ye iki istek arası en az 2 saniye (`API_REQUEST_GAP_SECONDS`, `config.py`; yerel sunucuda beklenmez); cevap en fazla 1024 token; bir isteğin toplam süresi en fazla 300 saniye (`LLM_TIMEOUT_SECONDS`; cevap parça parça okunur, süre dolunca kesilip yeniden denenir); geçici API hatasında (408, 429, 5xx; ücretsiz katman hesap başına ~40 istek/dakika) 8 deneme, bekleme 5 sn'den başlayıp ikiye katlanır; yerel sunucuya bağlanılamazsa hemen hata; 401/402'de (key ya da kredi) koşu durur | |
 | Örneklem | `--limit n`: soruların seed 0 ile seçilmiş sabit bir örneklemi, veri setindeki sırayla (`SAMPLE_SEED`). Aynı n hep aynı soruları seçer | |
 
 ## Kayıt biçimleri
@@ -161,7 +159,7 @@ Tablodaki her değer ya `config.py`'de ya da kullanıldığı dosyanın başınd
 Sistem küçük aşamalarla yazılır: her aşama tek bir parça ekler, `pytest tests/` ve tek bir gerçek soruyla (`run.py`) denenir, kullanıcı onaylayınca sonrakine geçilir. Kullanıcıya 2–3 cümleyle ne yapıldığı ve nasıl denendiği anlatılır.
 
 Akışın 8 adımı tamam. Sıradaki aşamalar:
-1. **Agent eğitimi:** experience log'la; yöntem açık (SFT, distillation ya da RL, biri ya da birleşimi); yalnızca train kayıtlarıyla.
+1. **Agent eğitimi:** experience log'la, yalnızca train kayıtlarıyla. İlk adım SFT (`training/sft.ipynb`, Colab'da); sonrası (RL, distillation) açık.
 2. **Yerel modeller:** makale rakamları için agent model (Qwen3.5-4B) ve evaluation model yerelde.
 
 ## Diyagram
