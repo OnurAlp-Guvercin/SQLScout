@@ -1,6 +1,5 @@
 """harness/tools/execute_sql.py testleri (adım 4–6): pre-check, cache ve sonucun metne çevrilmesi."""
 
-import config
 from harness.agent import Context
 from harness import database
 from harness.tools import execute_sql
@@ -66,7 +65,7 @@ def test_exploration_timeout_is_short_and_a_submitted_query_gets_the_long_one(db
 
     def slow(path, sql, timeout):
         calls.append(timeout)
-        if timeout < config.ANSWER_TIMEOUT_SECONDS:
+        if timeout < database.ANSWER_TIMEOUT_SECONDS:
             return database.error_result(f"Timeout: the query did not finish in {timeout} seconds.", timed_out=True)
         return real_execute(path, sql, timeout)
 
@@ -76,7 +75,7 @@ def test_exploration_timeout_is_short_and_a_submitted_query_gets_the_long_one(db
     assert text.endswith(execute_sql.TIMEOUT_HINT)
     assert execute_sql.run_sql("SELECT COUNT(*) FROM items", context, answer=True)["rows"] == [(150,)]
     # Keşifteki zaman aşımı cache'e girmedi: submit edilince uzun sınırla yeniden çalıştı.
-    assert calls == [config.EXPLORE_TIMEOUT_SECONDS, config.ANSWER_TIMEOUT_SECONDS]
+    assert calls == [database.EXPLORE_TIMEOUT_SECONDS, database.ANSWER_TIMEOUT_SECONDS]
 
 
 def test_double_quoted_missing_column_gets_a_hint(db):
@@ -92,7 +91,7 @@ def test_no_timeout_hint_after_the_long_limit(db, monkeypatch):
     context = Context("q", "", db)
     execute_sql.run_sql("SELECT COUNT(*) FROM items", context, answer=True)
     text = execute_sql.run("SELECT COUNT(*) FROM items", context)
-    assert text == f"Error: Timeout: the query did not finish in {config.ANSWER_TIMEOUT_SECONDS} seconds."
+    assert text == f"Error: Timeout: the query did not finish in {database.ANSWER_TIMEOUT_SECONDS} seconds."
 
 
 def test_double_quoted_text_with_a_dot_is_not_read_as_table_and_column(db):

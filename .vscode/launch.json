@@ -2,19 +2,44 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "run.py: one train question, API model",
+            "name": "Current file",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/run.py",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}",
+            "env": {"PYTHONPATH": "${workspaceFolder}"},
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "justMyCode": true
+        },
+        {
+            "name": "debug.py: example question, writes nothing",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/debug.py",
+            "cwd": "${workspaceFolder}",
+            "env": {"PYTHONPATH": "${workspaceFolder}"},
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "justMyCode": true
+        },
+        {
+            "name": "evaluate: 2 dev questions",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "experiments.evaluate",
+            "args": ["--name", "debug_evaluate", "--limit", "2"],
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python",
-            "justMyCode": true,
-            "args": [
-                "--db", "data/bird/train/train_databases/trains/trains.sqlite",
-                "Please list the IDs of all the cars on train no.1 that have 2 wheels.",
-                "--evidence", "train no.1 refers to train_id = 1; 2 wheels refers to wheels = 2",
-                "--agent-model", "nvidia/nemotron-3-ultra-550b-a55b"
-            ]
+            "justMyCode": true
+        },
+        {
+            "name": "baseline: 2 dev questions, agent model",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "experiments.baseline",
+            "args": ["--name", "debug_baseline", "--limit", "2", "--model", "agent"],
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "justMyCode": true
         }
     ]
 }

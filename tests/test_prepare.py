@@ -41,7 +41,7 @@ def test_context_has_schema_descriptions_profiles_and_question(bird_db):
 
 
 def test_many_values_show_most_common_without_counts(bird_db, monkeypatch):
-    monkeypatch.setattr(config, "PROFILE_TOP_VALUES", 2)
+    monkeypatch.setattr(database, "PROFILE_TOP_VALUES", 2)
     context = prepare.build_context(QUESTION, EVIDENCE, bird_db)
     assert "- city TEXT; Shop city; e.g. 'Boston', 'Chicago'\n" in context
     assert "- name TEXT; store name. • name on the door; e.g. 'Store 0', 'Store 1'\n" in context  # her değer bir kez
@@ -55,8 +55,8 @@ def test_profiles_are_saved_once(bird_db):
 
 def test_near_unique_text_columns_show_fewer_samples(bird_db, monkeypatch):
     """Her satırı farklı bir metin sütunu (ör. isim) az örnekle gösterilir; az değerli sütunlar etkilenmez."""
-    monkeypatch.setattr(config, "PROFILE_TOP_VALUES", 2)
-    monkeypatch.setattr(config, "PROFILE_UNIQUE_VALUES", 1)
+    monkeypatch.setattr(database, "PROFILE_TOP_VALUES", 2)
+    monkeypatch.setattr(prepare, "PROFILE_UNIQUE_VALUES", 1)
     context = prepare.build_context(QUESTION, EVIDENCE, bird_db)
     assert "- name TEXT; store name. • name on the door; e.g. 'Store 0'\n" in context  # 3 satır, 3 farklı değer
     assert "- city TEXT; Shop city; e.g. 'Boston', 'Chicago'\n" in context  # 150 satır, 3 farklı değer
@@ -64,7 +64,7 @@ def test_near_unique_text_columns_show_fewer_samples(bird_db, monkeypatch):
 
 def test_long_free_text_shows_no_samples(bird_db, monkeypatch):
     """Değerlerinin çoğu uzun olan sütun (ör. yorum) kırpılmış örnek göstermez: yazılış öğretmez, yalnızca yer kaplar."""
-    monkeypatch.setattr(config, "PROFILE_VALUE_MAX_CHARS", 5)  # "Boston", "Chicago", "Los Angeles" artık uzun metin
+    monkeypatch.setattr(prepare, "PROFILE_VALUE_MAX_CHARS", 5)  # "Boston", "Chicago", "Los Angeles" artık uzun metin
     context = prepare.build_context(QUESTION, EVIDENCE, bird_db)
     assert "- city TEXT; Shop city\n" in context
     assert "; all values: " in context.split("- status TEXT")[1].splitlines()[0]  # değerleri çoğu kısa: örnekler kalır

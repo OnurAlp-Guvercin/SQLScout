@@ -10,6 +10,12 @@ from pathlib import Path
 
 import config
 
+EXPLORE_TIMEOUT_SECONDS = 50  # execute_sql: keşif ve deneme sorguları
+ANSWER_TIMEOUT_SECONDS = 200  # ana sorgular: submit edilen SQL (final check) ve puanlamadaki gold ile cevap
+MAX_RESULT_ROWS = 100
+MAX_TOTAL_ROWS = 1_000_000  # bundan çok satır dönen sorgu hata sayılır (belleği korur); BIRD dev'in en büyük gold'u ~278 bin
+PROFILE_TOP_VALUES = 10  # metin sütunlarında en sık 10 değer (en fazla 10 farklı değer varsa hepsi); diğerlerini agent search_values ile bulur
+
 # Tırnaksız yazılınca tablo adı ya da alias olamayan SQL kelimeleri (ör. financial'daki order tablosu).
 SQL_WORDS = {"select", "from", "where", "join", "inner", "left", "right", "full", "outer", "cross", "natural", "on",
              "using", "group", "order", "by", "having", "limit", "offset", "union", "except", "intersect", "and", "or",
@@ -55,11 +61,11 @@ def execute(db_path, sql, timeout_seconds):
         rows, all_rows, row_count = [], set(), 0
         for row in cursor:
             row_count += 1
-            if len(rows) < config.MAX_RESULT_ROWS:
+            if len(rows) < MAX_RESULT_ROWS:
                 rows.append(row)
             all_rows.add(normalize(row))
-            if len(all_rows) > config.MAX_TOTAL_ROWS:
-                return error_result(f"Too many rows: the result has more than {config.MAX_TOTAL_ROWS} different rows. "
+            if len(all_rows) > MAX_TOTAL_ROWS:
+                return error_result(f"Too many rows: the result has more than {MAX_TOTAL_ROWS} different rows. "
                                     "Add a join condition or a filter.")
     except (sqlite3.Error, ValueError) as error:  # ValueError: SQL metninde kodlanamayan bir karakter
         if time.monotonic() > deadline:
@@ -143,11 +149,11 @@ def profile(db_path, table):
             non_null, distinct = conn.execute(f"SELECT COUNT({col}), COUNT(DISTINCT {col}) FROM {name}").fetchone()
             top_values = conn.execute(f"SELECT {col}, COUNT(*) AS n FROM {name} WHERE {col} IS NOT NULL "
                                       f"GROUP BY {col} ORDER BY n DESC, {col} LIMIT ?",
-                                      (config.PROFILE_TOP_VALUES,)).fetchall()
+                                      (PROFILE_TOP_VALUES,)).fetchall()
             low, high = conn.execute(f"SELECT MIN({col}), MAX({col}) FROM {name} "
                                      f"WHERE typeof({col}) IN ('integer', 'real')").fetchone()
             columns.append({"name": info[1], "type": info[2], "null_ratio": (total - non_null) / total if total else None,
-                            "distinct": distinct, "all_values_shown": distinct <= config.PROFILE_TOP_VALUES,
+                            "distinct": distinct, "all_values_shown": distinct <= PROFILE_TOP_VALUES,
                             "top_values": [[value, count] for value, count in top_values], "min": low, "max": high})
     finally:
         conn.close()
@@ -191,3 +197,10 @@ def describe(row):
 
 def clean(text):
     return " ".join((text or "").split())
+
+
+if __name__ == "__main__":  # örnek bir veritabanında tablolar, EXPLAIN ve bir SQL'in sonucu
+    db_path = config.BIRD_TRAIN_DIR / "train_databases" / "trains" / "trains.sqlite"
+    print([table["name"] for table in schema(db_path)])
+    print(explain(db_path, "SELECT id FROM cars WHERE train_id = 1 AND wheels = 2"))
+    print(execute(db_path, "SELECT id FROM cars WHERE train_id = 1 AND wheels = 2", EXPLORE_TIMEOUT_SECONDS))

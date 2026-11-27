@@ -60,7 +60,7 @@ def fake_model(monkeypatch):
     girmez: sahte evaluation model her cevabı onaylar; onaylamamayı deneyen testler submit.evaluate_answer'ı değiştirir."""
     replies, seen = [], []
 
-    def fake_chat(messages, tools=None, temperature=None, model=None):
+    def fake_chat(messages, model=None, url=None, temperature=None, tools=None):
         if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             return text_reply('{"reason": "It answers the question.", "correct": true}')
         seen.append(list(messages))

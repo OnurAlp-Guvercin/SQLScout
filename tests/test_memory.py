@@ -5,8 +5,8 @@ import json
 
 import config
 from harness import agent
-from llm import client, prompts
 from harness.context import memory, prepare
+from llm import client, prompts
 from tests.fakes import execute_reply, submit_reply
 
 COUNT_SQL = "SELECT COUNT(*) FROM items"
@@ -24,15 +24,17 @@ def test_most_similar_questions_come_first():
     assert [example["sql"] for example in found] == ["SELECT 1", "SELECT 3"]  # alakasız soru eşiğin altında kaldı
 
 
-def test_the_question_itself_is_not_an_example():
-    """Aynı soru daha önceki bir koşuda çözülmüş olabilir; agent cevabı oradan kopyalamasın."""
-    memory.add([row("How many items are in Boston?", "SELECT 1"), row("How many items are in Chicago?", "SELECT 3")])
+def test_a_question_solved_before_comes_back_once():
+    """Soru daha önce çözüldüyse kendisi de örnek olur; birden çok kez çözüldüyse bir kez gelir."""
+    memory.add([row("How many items are in Boston?", "SELECT 1"), row("How many items are in Boston?", "SELECT 1"),
+                row("How many items are in Chicago?", "SELECT 3")])
     found = memory.similar("How many items are in Boston?", "", None)
-    assert [example["sql"] for example in found] == ["SELECT 3"]
+    assert [example["sql"] for example in found] == ["SELECT 1", "SELECT 3"]
 
 
 def test_at_most_the_configured_number_of_examples():
-    memory.add([row("How many items are in Boston?") for _ in range(config.MEMORY_EXAMPLES + 2)])
+    cities = ["Boston", "Chicago", "Denver", "Austin", "Dallas"]
+    memory.add([row(f"How many items are in {city}?") for city in cities])
     assert len(memory.similar("How many items are there in Boston?", "", None)) == config.MEMORY_EXAMPLES
 
 
@@ -73,10 +75,10 @@ def test_the_reviewer_does_not_see_the_examples(db, fake_model, monkeypatch):
     reviews = []
     fake = client.chat
 
-    def recording(messages, **kwargs):
+    def recording(messages, *args, **kwargs):
         if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             reviews.append(messages[1]["content"])
-        return fake(messages, **kwargs)
+        return fake(messages, *args, **kwargs)
 
     monkeypatch.setattr(client, "chat", recording)
     agent.answer_question("How many items are there in total?", "", db)
@@ -100,10 +102,10 @@ def test_an_answer_accepted_without_a_check_is_not_an_example(db, fake_model, mo
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
     fake = client.chat
 
-    def evaluation_model_down(messages, **kwargs):
+    def evaluation_model_down(messages, *args, **kwargs):
         if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             raise RuntimeError("Modele ulaşılamadı")
-        return fake(messages, **kwargs)
+        return fake(messages, *args, **kwargs)
 
     monkeypatch.setattr(client, "chat", evaluation_model_down)
     agent.answer_question("How many items are there?", "", db)

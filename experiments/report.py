@@ -5,6 +5,8 @@ python -m experiments.report results/<deney>*.jsonl"""
 import json
 import sys
 
+import config
+
 
 def summary(rows, wall_seconds):
     """Bir deneyin özeti: doğruluk, süre, adım ve çalıştırma sayıları, evaluation model'in kararları."""
@@ -51,5 +53,5 @@ def table(paths):
               f"{executions:.1f} | {calls:.1f}")
 
 
-if __name__ == "__main__":
-    table(sys.argv[1:])
+if __name__ == "__main__":  # dosya verilmezse results/ altındaki bütün sonuçlar
+    table(sys.argv[1:] or sorted(config.RESULTS_DIR.glob("*.jsonl")))

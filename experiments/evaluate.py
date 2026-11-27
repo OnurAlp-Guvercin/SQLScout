@@ -1,9 +1,8 @@
 """BIRD dev'i (ya da eğitim verisi toplamak için train'i) çalıştırır, BIRD kuralıyla puanlar (result key) ve sonucu
 results/<deney>.jsonl'a yazar. Experience log'u harness/agent.py yazar; buradan split, question_id ve cevabın doğru olup
 olmadığı eklenir.
-Kullanım: python -m experiments.evaluate --name <deney> [--split train] [--limit n] [--no-memory] [--agent-model <model>]
-[--evaluation-model <model>] (--limit n: soruların sabit bir örneklemi; aynı n hep aynı soruları seçer; modeller
-config.MODELS'tan, verilmezse config.AGENT_MODEL ve config.EVALUATION_MODEL)."""
+Kullanım: python -m experiments.evaluate --name <deney> [--split train] [--limit n] [--no-memory]
+(--limit n: soruların sabit bir örneklemi; aynı n hep aynı soruları seçer). Sorular sırayla çalışır."""
 
 import argparse
 import hashlib
@@ -11,14 +10,16 @@ import json
 import random
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import config
 from experiments import report
 from harness import agent, database
-from harness.context import memory
-from llm import prompts
+from harness.context import memory, prepare
+from harness.tools import execute_sql, search_values
+from llm import client, prompts
+
+SAMPLE_SEED = 0  # --limit n: soruların bu seed'le seçilmiş sabit bir örneklemi
 
 
 def load_questions(split="dev"):
@@ -37,7 +38,7 @@ def sample(questions, limit):
     gelmesin diye ilk n soru değil, örneklem alınır."""
     if limit is None or limit >= len(questions):
         return questions
-    chosen = random.Random(config.SAMPLE_SEED).sample(range(len(questions)), limit)
+    chosen = random.Random(SAMPLE_SEED).sample(range(len(questions)), limit)
     return [questions[number] for number in sorted(chosen)]
 
 
@@ -65,14 +66,14 @@ def database_path(db_id, split="dev"):
 def run_gold(question):
     """Gold SQL'in sonucu; soru başına bir kez, ana sorgu süre sınırıyla (ANSWER_TIMEOUT_SECONDS). BIRD dev'in en yavaş
     gold'u ~153 sn sürüyor."""
-    return database.execute(question["db_path"], question["SQL"], config.ANSWER_TIMEOUT_SECONDS)
+    return database.execute(question["db_path"], question["SQL"], database.ANSWER_TIMEOUT_SECONDS)
 
 
 def is_correct(db_path, sql, gold):
     """BIRD kuralı: cevabın result key'i gold SQL'inkiyle aynıysa doğru. Gold hata verdiyse hiçbir cevap doğru değil."""
     if not gold["ok"]:
         return False
-    answer = database.execute(db_path, sql, config.ANSWER_TIMEOUT_SECONDS)
+    answer = database.execute(db_path, sql, database.ANSWER_TIMEOUT_SECONDS)
     return answer["ok"] and answer["result_key"] == gold["result_key"]
 
 
@@ -106,10 +107,12 @@ def run_one(question, run=None, split="dev"):
 
 
 def experiment_header(args, question_count):
+    """Deneyin ilk satırı. Ayarlar config.py'de ve dosyaların başında durduğu için hepsi tek tek yazılır."""
     settings = {}
-    for name, value in vars(config).items():
-        if name.isupper():
-            settings[name] = str(value) if isinstance(value, Path) else value
+    for module in [config, agent, client, database, execute_sql, search_values, prepare, memory]:
+        for name, value in vars(module).items():
+            if name.isupper() and isinstance(value, (int, float, str, Path)):
+                settings[f"{module.__name__}.{name}"] = str(value) if isinstance(value, Path) else value
     prompt_texts = {name: value for name, value in vars(prompts).items() if name.isupper()}
     return {"experiment": args.name, "dataset": "bird", "split": args.split,
             "limit": args.limit, "question_count": question_count, "code": code_version(), "config": settings,
@@ -145,29 +148,29 @@ def main():
                         help="train: eğitim verisi toplamak için (experience log'a split = train yazılır)")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--no-memory", action="store_true", help="ablation: bağlama benzer çözülmüş sorular eklenmez")
-    parser.add_argument("--agent-model", choices=config.MODELS, default=config.AGENT_MODEL, help="agent loop'taki model")
-    parser.add_argument("--evaluation-model", choices=config.MODELS, default=config.EVALUATION_MODEL,
-                        help="final check'te cevabı değerlendiren model")
     args = parser.parse_args()
     if args.no_memory:
         config.MEMORY = False  # başlıktaki config'e de böyle yazılır
-    config.AGENT_MODEL, config.EVALUATION_MODEL = args.agent_model, args.evaluation_model  # başlığa da böyle yazılır
-    if config.MODELS[config.AGENT_MODEL].startswith("https://"):  # agent API'de: dakikadaki istek sınırı
-        config.EVAL_WORKERS = config.API_EVAL_WORKERS
 
     questions = sample(load_questions(args.split), args.limit)
     if args.split == "train":  # eğitim verisi: bu koşunun experience log'da olan soruları yeniden çözülmez
         answered = already_answered("train", args.name)
         questions = [question for question in questions if question["question_id"] not in answered]
+    if not questions:
+        print("Çözülecek soru kalmadı.")
+        return
     config.RESULTS_DIR.mkdir(exist_ok=True)
     out_path = config.RESULTS_DIR / f"{args.name}.jsonl"
 
     start = time.monotonic()
     run = f"{args.name} {time.strftime('%Y-%m-%d %H:%M:%S')}"  # aynı adla tekrar koşu öncekinin cevaplarını görmesin
     rows = []
-    with open(out_path, "w") as out, ThreadPoolExecutor(config.EVAL_WORKERS) as pool:
-        out.write(json.dumps(experiment_header(args, len(questions))) + "\n")
-        for row in pool.map(lambda question: run_one(question, run, args.split), questions):
+    resume = args.split == "train" and out_path.exists()  # yarıda kalan train koşusu: önceki satırlar silinmez
+    with open(out_path, "a" if resume else "w") as out:
+        if not resume:
+            out.write(json.dumps(experiment_header(args, len(questions))) + "\n")
+        for question in questions:
+            row = run_one(question, run, args.split)
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
             rows.append(row)
             if len(rows) % 10 == 0:

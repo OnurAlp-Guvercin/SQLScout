@@ -2,9 +2,11 @@
 Geçerse cevap olur; geçmezse gerekçesi agent'a not olarak döner, 2. seferde agent durur."""
 
 import json
+import sys
 
 import config
 from harness.context import prepare
+from harness.state import Context
 from harness.tools import execute_sql
 from llm import client, prompts
 
@@ -45,7 +47,7 @@ def evaluate_answer(sql, context):
     question = f"{question}\n\nSQL query:\n```sql\n{sql}\n```\nIts result:\n{result}"
     messages = [{"role": "system", "content": prompts.EVALUATE_ANSWER}, {"role": "user", "content": question}]
     try:
-        reply = client.chat(messages, temperature=0, model=config.EVALUATION_MODEL)
+        reply = client.chat(messages, config.EVALUATION_MODEL, config.EVALUATION_MODEL_URL, temperature=0)
     except RuntimeError as error:
         context.evaluation_error = str(error)
         return True, ""
@@ -76,3 +78,13 @@ def runs_without_error(sql, context):
     if not result["ok"]:
         return f"Final check failed: the query gives an error: {result['error']}"
     return None
+
+
+if __name__ == "__main__":  # python harness/tools/submit.py ["SQL"]: örnek bir soruda final check (evaluation model'e gider)
+    db_path = config.BIRD_TRAIN_DIR / "train_databases" / "trains" / "trains.sqlite"
+    question = "Please list the IDs of all the cars on train no.1 that have 2 wheels."
+    evidence = "train no.1 refers to train_id = 1; 2 wheels refers to wheels = 2"
+    sql = sys.argv[1] if len(sys.argv) > 1 else "SELECT id FROM cars WHERE train_id = 1 AND wheels = 2"
+    context = Context(question, evidence, str(db_path))
+    print(run(sql, context))
+    print(context.evaluations)

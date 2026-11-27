@@ -32,18 +32,18 @@ svg, divs = [], []
 
 def lane_headers():
     heads = [
-     ('agent','AGENT MODEL','default Qwen3.5-0.8B · target Qwen3.5&#8209;4B',
+     ('agent','AGENT MODEL','Qwen3.5-0.8B (local) · target Qwen3.5&#8209;4B',
       '<b>Now:</b> untrained. <b>Later:</b> inside the harness, with the experience log (method open)',
-      '<b>Role:</b> decides which tool to call: searches values, tries SQL, looks at the result, fixes it. Can be a small or a large model'),
+      '<b>Role:</b> decides which tool to call: searches values, tries SQL, looks at the result, fixes it. A local model'),
      ('harness','HARNESS (no LLM)','plain Python',
       'Context preparation, search_values, pre-check, turning the result into text, final check, the stop decision',
       '<b>Guardrails:</b> unreadable calls rejected · no repeated calls · long results trimmed · submit reminder when the budget is low'),
      ('db','REAL DATABASE','SQLite, read-only',
       'Exposed as the <i>execute_sql</i> tool',
       '<b>Rule:</b> every submitted answer has really been executed'),
-     ('evaluation','EVALUATION MODEL','default Nemotron 3 Ultra · target Qwen3.6-27B',
+     ('evaluation','EVALUATION MODEL','Nemotron 3 Ultra (API) · target Qwen3.6&#8209;27B',
       'Judges every submitted answer in a separate, clean context: first the columns, then the rows',
-      '<b>Role:</b> approves or rejects the answer with a reason. Can be larger than the agent model, or the same model'),
+      '<b>Role:</b> approves or rejects the answer with a reason. The large API model; it also produced the training data'),
     ]
     for x,(k,t,s,a,b) in zip([LX[0],LX[2],LX[3],LX[4]],heads):
         stroke,fill,bg=C[k]

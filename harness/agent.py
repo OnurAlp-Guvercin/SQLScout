@@ -2,68 +2,23 @@
 Cevap kabul edilmeden durursa fallback answer döner. Soru bitince experience log yazılır."""
 
 import json
-import threading
 import time
 import uuid
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import config
 from harness.context import memory, prepare
+from harness.state import Context
 from harness.tools import execute_sql, search_values, submit
 from llm import client, prompts
 
-log_lock = threading.Lock()  # sorular aynı anda çalışır; log satırları karışmasın
+RETRY_TEMPERATURE = 0.7  # son çağrı reddedildiyse ya da tekrarsa sıradaki adım bununla örneklenir (0'da aynısı gelir)
+BUDGET_WARNING = 2  # kalan budget her sonucun altında yazar; bu kadar kalınca "submit et" hatırlatması da eklenir
+
 ARGUMENTS = {"search_values": "query", "execute_sql": "sql", "submit": "sql"}  # her tool'un tek argument'ı
 REJECTED_CALL = ("Rejected: no valid tool call was found in your reply. Call exactly one of the tools (search_values, "
                  "execute_sql, submit) with its argument. To give your final answer, call submit with the SQL query "
                  "that answers the question.")
-
-
-@dataclass
-class Context:
-    """Bir sorunun çözümü boyunca tutulan durum."""
-    question: str
-    evidence: str
-    db_path: str
-    messages: list = field(default_factory=list)  # agent model'in gördüğü konuşma
-    steps: list = field(default_factory=list)  # her tool call ve sonucu (sonuç dosyasına)
-    calls: int = 0  # yapılan tool call sayısı
-    cache: dict = field(default_factory=dict)  # execute_sql.sql_key(sql) → gerçek sonuç
-    stuck: bool = False  # son çağrı reddedildi ya da tekrardı: sıradaki adım örneklenir
-    final_check_fails: int = 0
-    submitted_sql: str = None  # submit edilen ve hatasız çalışan son SQL: fallback answer
-    stop_reason: str = None  # agent neden cevap kabul edilmeden durdu
-    evaluations: list = field(default_factory=list)  # evaluation model'in kararları: {"sql", "approved", "reason"}
-    evaluation_error: str = None  # evaluation model'e ulaşılamadıysa
-    show_step: object = None  # verilirse her adım olduğu anda yazdırılır (run.py)
-    stats: dict = field(default_factory=lambda: {"executions": 0, "prompt_tokens": 0, "completion_tokens": 0,
-                                                 "retries": 0})
-
-    def add(self, step, result):
-        """Tool call'u ve sonucunu (observation) konuşmaya ve adımlara ekler."""
-        if step["id"]:
-            call = {"id": step["id"], "type": "function",
-                    "function": {"name": step["tool"], "arguments": step["arguments"]}}
-            self.messages.append({"role": "assistant", "content": step["text"], "tool_calls": [call]})
-            self.messages.append({"role": "tool", "tool_call_id": step["id"], "content": result})
-        else:
-            self.messages.append({"role": "assistant", "content": step["text"]})
-            self.messages.append({"role": "user", "content": result})
-        self.steps.append({"tool": step["tool"], "args": step["args"], "text": step["text"], "result": result})
-        if self.show_step:
-            self.show_step(len(self.steps), self.steps[-1])
-
-    def count_usage(self, reply):
-        """Bir model isteğinin token'larını ve yeniden deneme sayısını sayaçlara ekler."""
-        for name in ("prompt_tokens", "completion_tokens", "retries"):
-            self.stats[name] += reply.get(name) or 0
-
-    def answer(self, sql, label, error_message=None):
-        """Sorunun sonucu: cevap, label ve sonuç dosyasına yazılacak her şey."""
-        return {"sql": sql, "label": label, "error_message": error_message, "tool_calls": self.calls, **self.stats,
-                "stop_reason": self.stop_reason, "evaluations": self.evaluations,
-                "evaluation_error": self.evaluation_error, "steps": self.steps}
 
 
 def answer_question(question, evidence, db_path, tags=None, score=None, show_step=None):
@@ -103,7 +58,7 @@ def run_steps(context):
             return None
         if calls_left:  # kalan budget son observation'ın altına (yalnızca modele giden mesaja)
             note = f"\n[{calls_left} tool call(s) left."
-            if calls_left <= config.BUDGET_WARNING:
+            if calls_left <= BUDGET_WARNING:
                 note += " If a query you ran answers the question, call submit with it now."
             context.messages[-1]["content"] += note + "]"
     context.stop_reason = "the tool-call budget ran out"
@@ -113,8 +68,9 @@ def run_steps(context):
 def next_step(context):
     """Agent model'den sıradaki tool call. Temperature 0; son çağrı reddedildiyse ya da tekrarsa aynı girdiye yine aynı
     cevap geleceği için RETRY_TEMPERATURE ile örneklenir."""
-    temperature = config.RETRY_TEMPERATURE if context.stuck else None
-    reply = client.chat(context.messages, temperature=temperature, tools=prompts.TOOLS, model=config.AGENT_MODEL)
+    temperature = RETRY_TEMPERATURE if context.stuck else None
+    reply = client.chat(context.messages, config.AGENT_MODEL, config.AGENT_MODEL_URL, temperature=temperature,
+                        tools=prompts.TOOLS)
     context.count_usage(reply)
     return read_tool_call(reply)
 
@@ -166,7 +122,7 @@ def read_tool_call(reply):
         if not isinstance(value, str) or not value.strip():
             raise ValueError("empty argument")
         json.dumps(args, ensure_ascii=False).encode()  # tek başına "\ud800" gibi kaçışlar SQLite'ı çökertir
-    except (IndexError, KeyError, TypeError, ValueError):
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):  # biçimi bozuk, tool yok ya da argument eksik
         step["error"] = REJECTED_CALL
         return step
     step.update(tool=name, args=args, id=call.get("id") or "call_" + uuid.uuid4().hex[:8], arguments=arguments)
@@ -225,7 +181,15 @@ def write_experience(context, result, tags):
               "correct": result["correct"], "stop_reason": result["stop_reason"],
               "evaluation_error": result["evaluation_error"], "agent_model": config.AGENT_MODEL,
               "evaluation_model": config.EVALUATION_MODEL, "tools": prompts.TOOLS, "messages": context.messages}
-    with log_lock:
-        config.EXPERIENCE_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(config.EXPERIENCE_LOG, "a") as file:
-            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+    config.EXPERIENCE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(config.EXPERIENCE_LOG, "a") as file:
+        file.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":  # örnek bir train sorusu (agent model yerel sunucuda); experience log'a ve memory'ye yazar
+    db_path = config.BIRD_TRAIN_DIR / "train_databases" / "trains" / "trains.sqlite"
+    question = "Please list the IDs of all the cars on train no.1 that have 2 wheels."
+    evidence = "train no.1 refers to train_id = 1; 2 wheels refers to wheels = 2"
+    answer = answer_question(question, evidence, str(db_path),
+                             show_step=lambda number, step: print(number, step["tool"], step["args"], "→", step["result"]))
+    print(answer["label"], answer["sql"], answer["stop_reason"])

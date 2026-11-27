@@ -2,15 +2,20 @@
 gelir; sonuç agent'ın okuyacağı metne çevrilir. Final check de SQL'i run_sql ile çalıştırır."""
 
 import re
+import sys
 
 import config
 from harness import database
+from harness.state import Context
+
+SHOWN_ROWS = 20  # agent'ın gördüğü en fazla satır
+SHOWN_CELL_CHARS = 100  # agent'ın gördüğü hücre başına en fazla karakter
 
 EMPTY_HINT = "If the query filters on a text value, check how that value is written with search_values."
 TRIMMED_HINT = ("You do not need to see every row: if this query answers the question, submit it as it is; the answer "
                 "keeps all rows.")
-TIMEOUT_HINT = (f"Exploration queries may run {config.EXPLORE_TIMEOUT_SECONDS} seconds. If this query answers the "
-                f"question, you can submit it: a submitted query may run {config.ANSWER_TIMEOUT_SECONDS} seconds.")
+TIMEOUT_HINT = (f"Exploration queries may run {database.EXPLORE_TIMEOUT_SECONDS} seconds. If this query answers the "
+                f"question, you can submit it: a submitted query may run {database.ANSWER_TIMEOUT_SECONDS} seconds.")
 
 
 def run(sql, context):
@@ -64,7 +69,7 @@ def run_sql(sql, context, answer=False):
     key = sql_key(sql)
     if key in context.cache:
         return context.cache[key]
-    timeout = config.ANSWER_TIMEOUT_SECONDS if answer else config.EXPLORE_TIMEOUT_SECONDS
+    timeout = database.ANSWER_TIMEOUT_SECONDS if answer else database.EXPLORE_TIMEOUT_SECONDS
     result = database.execute(context.db_path, sql, timeout)
     context.stats["executions"] += 1
     if answer or not result["timed_out"]:
@@ -100,7 +105,7 @@ def format_result(result, hint=True):
     if result["row_count"] == 0:
         lines.append("No rows: the result is empty." + (" " + EMPTY_HINT if hint else ""))
         return "\n".join(lines)
-    rows = result["rows"][:config.SHOWN_ROWS]
+    rows = result["rows"][:SHOWN_ROWS]
     shown = f" (first {len(rows)} shown)" if len(rows) < result["row_count"] else ""
     lines.append(f"{result['row_count']} rows{shown}:")
     for row in rows:
@@ -115,4 +120,10 @@ def format_result(result, hint=True):
 def cell_text(value):
     """Hücre metni; SHOWN_CELL_CHARS'tan uzunsa kesilir."""
     text = "NULL" if value is None else str(value)
-    return text[:config.SHOWN_CELL_CHARS] + "..." if len(text) > config.SHOWN_CELL_CHARS else text
+    return text[:SHOWN_CELL_CHARS] + "..." if len(text) > SHOWN_CELL_CHARS else text
+
+
+if __name__ == "__main__":  # python harness/tools/execute_sql.py ["SQL"]: agent'ın göreceği metin, örnek bir veritabanında
+    db_path = config.BIRD_TRAIN_DIR / "train_databases" / "trains" / "trains.sqlite"
+    sql = sys.argv[1] if len(sys.argv) > 1 else "SELECT id FROM cars WHERE train_id = 1 AND wheels = 2"
+    print(run(sql, Context("", "", str(db_path))))

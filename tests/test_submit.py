@@ -34,13 +34,13 @@ def test_second_failure_stops_the_agent(db):
 def review(reason, correct):
     """Sahte evaluation model: modelin JSON cevabı."""
     text = json.dumps({"reason": reason, "correct": correct})
-    return lambda messages, temperature=None, model=None: {"text": text}
+    return lambda messages, model=None, url=None, temperature=None, tools=None: {"text": text}
 
 
 def test_evaluation_model_sees_the_question_sql_and_result(db, monkeypatch):
     sent = {}
 
-    def fake_chat(messages, temperature=None, model=None):
+    def fake_chat(messages, model=None, url=None, temperature=None, tools=None):
         sent.update(messages=messages, temperature=temperature, model=model)
         return {"text": '{"reason": "It counts every item.", "correct": true}'}
 
@@ -63,7 +63,7 @@ def test_evaluation_is_recorded_with_its_reason(db, monkeypatch):
 
 
 def test_answer_is_kept_when_the_evaluation_model_cannot_be_reached(db, monkeypatch):
-    def failing_chat(messages, temperature=None, model=None):
+    def failing_chat(messages, model=None, url=None, temperature=None, tools=None):
         raise RuntimeError("Model API hatası 429: engine_overloaded")
 
     monkeypatch.setattr(client, "chat", failing_chat)
@@ -101,7 +101,7 @@ def test_rejected_answer_comes_back_to_the_agent_with_the_reason(db, monkeypatch
 
 def test_evaluation_model_does_not_see_the_agent_hint(db, monkeypatch):
     sent = []
-    monkeypatch.setattr(client, "chat", lambda messages, temperature=None, model=None: sent.append(messages) or
+    monkeypatch.setattr(client, "chat", lambda messages, model=None, url=None, temperature=None, tools=None: sent.append(messages) or
                         {"text": '{"reason": "Fine.", "correct": true}'})
     context = Context("How many?", "", db)
     context.messages = [{}, {"content": "Question: How many?"}]

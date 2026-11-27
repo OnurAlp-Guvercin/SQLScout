@@ -6,6 +6,7 @@ import pytest
 
 import config
 from experiments import evaluate
+from harness import database
 from llm import client, prompts
 from harness.context import memory
 from tests.fakes import execute_reply, submit_reply, text_reply
@@ -46,7 +47,7 @@ def test_gold_gets_the_long_timeout(db, monkeypatch):
     seen = []
     monkeypatch.setattr(evaluate.database, "execute", lambda path, sql, timeout: seen.append(timeout))
     gold(db, "SELECT 1")
-    assert seen == [config.ANSWER_TIMEOUT_SECONDS]
+    assert seen == [database.ANSWER_TIMEOUT_SECONDS]
 
 
 @pytest.mark.skipif(not (config.BIRD_DEV_DIR / "dev.json").exists(), reason="BIRD dev indirilmemiş")
@@ -85,10 +86,10 @@ def test_a_rejected_sql_is_scored_on_its_own(db, fake_model, monkeypatch):
     replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]  # düzeltti
     fake = client.chat
 
-    def evaluation_model_says_no(messages, **kwargs):  # yalnızca ilk cevaba "no"
+    def evaluation_model_says_no(messages, *args, **kwargs):  # yalnızca ilk cevaba "no"
         if messages[0]["content"] == prompts.EVALUATE_ANSWER and "SELECT id FROM items" in messages[1]["content"]:
             return text_reply('{"reason": "It lists ids.", "correct": false}')
-        return fake(messages, **kwargs)
+        return fake(messages, *args, **kwargs)
 
     monkeypatch.setattr(client, "chat", evaluation_model_says_no)
     question = {"question_id": 7, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",

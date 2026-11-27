@@ -4,14 +4,18 @@ yazım benzerliğine göre sıralanır."""
 
 import difflib
 import sqlite3
-import threading
+import sys
 from pathlib import Path
 
 import config
 from harness import database
 from harness.database import show_name
+from harness.state import Context
 
-index_lock = threading.Lock()
+SEARCH_RESULTS = 5
+SEARCH_SIMILARITY = 0.8  # difflib benzerliği
+SEARCH_CANDIDATES = 200  # FTS5 index'ten benzerlik sıralamasına giden en fazla değer
+INDEX_VALUE_MAX_CHARS = 100  # bundan uzun metinler (ör. yorum gövdeleri) değer index'ine girmez
 
 
 def run(query, context):
@@ -40,19 +44,19 @@ def find_values(db_path, text):
     try:
         if len(lowered) < 3:
             rows = index.execute("SELECT tbl, col, value FROM value_index WHERE lower(value) = ? LIMIT ?",
-                                 (lowered, config.SEARCH_CANDIDATES)).fetchall()
+                                 (lowered, SEARCH_CANDIDATES)).fetchall()
         else:
             rows = index.execute("SELECT tbl, col, value FROM value_index WHERE value_index MATCH ? ORDER BY rank "
-                                 "LIMIT ?", (trigram_query(lowered), config.SEARCH_CANDIDATES)).fetchall()
+                                 "LIMIT ?", (trigram_query(lowered), SEARCH_CANDIDATES)).fetchall()
     finally:
         index.close()
     scored = []
     for table, column, value in rows:
         score = 1.0 if lowered in value.lower() else difflib.SequenceMatcher(None, lowered, value.lower()).ratio()
-        if score >= config.SEARCH_SIMILARITY:
+        if score >= SEARCH_SIMILARITY:
             scored.append((-score, value != text, len(value), table, column, value))
     scored.sort()
-    return [(table, column, value) for _, _, _, table, column, value in scored[:config.SEARCH_RESULTS]]
+    return [(table, column, value) for _, _, _, table, column, value in scored[:SEARCH_RESULTS]]
 
 
 def trigram_query(text):
@@ -67,9 +71,8 @@ def trigram_query(text):
 def index_path(db_path):
     """Değer index'inin yolu; yoksa önce kurulur (veritabanı başına bir kez)."""
     path = config.PREPARED_DIR / Path(db_path).stem / "values.sqlite"
-    with index_lock:
-        if not path.exists():
-            build_index(db_path, path)
+    if not path.exists():
+        build_index(db_path, path)
     return path
 
 
@@ -88,7 +91,7 @@ def build_index(db_path, path):
                 col = database.quote(column["name"])
                 values = conn.execute(f"SELECT DISTINCT {col} FROM {database.quote(table['name'])} "
                                       f"WHERE typeof({col}) = 'text' AND length({col}) <= ?",
-                                      (config.INDEX_VALUE_MAX_CHARS,))
+                                      (INDEX_VALUE_MAX_CHARS,))
                 for (value,) in values:
                     index.execute("INSERT INTO value_index VALUES (?, ?, ?)", (value, table["name"], column["name"]))
         index.commit()
@@ -106,3 +109,9 @@ def show_values(query, matches):
     for table, column, value in matches:
         lines.append(f"- {show_name(table)}.{show_name(column)} = '" + value.replace("'", "''") + "'")
     return "\n".join(lines)
+
+
+if __name__ == "__main__":  # python harness/tools/search_values.py ["aranan metin"]: örnek bir veritabanında arar
+    db_path = config.BIRD_TRAIN_DIR / "train_databases" / "trains" / "trains.sqlite"
+    query = sys.argv[1] if len(sys.argv) > 1 else "rectangl"
+    print(run(query, Context("", "", str(db_path))))

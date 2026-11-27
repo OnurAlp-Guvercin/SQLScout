@@ -1,12 +1,11 @@
 """Base: tool'suz tek SQL. Model adım 1'in bağlamını görür ve tek seferde bir SQL yazar (temperature 0); agent loop,
 tool ve final check yoktur. Agentic sistem bununla karşılaştırılır; sonuç dosyası evaluate.py'ninkiyle aynı
 biçimdedir, report.py ikisini de okur.
-Kullanım: python -m experiments.baseline --name <deney> [--model <model>] [--limit n] → results/<deney>.jsonl"""
+Kullanım: python -m experiments.baseline --name <deney> [--model agent|evaluation] [--limit n] → results/<deney>.jsonl"""
 
 import argparse
 import json
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 import config
 from experiments import evaluate, report
@@ -15,13 +14,13 @@ from harness.context import prepare
 from llm import client, prompts
 
 
-def answer(question, model):
+def answer(question, model, url):
     """Bir soruyu tek SQL'le cevaplar ve puanlar. Return: sonuç dosyasının bir satırı."""
     start = time.monotonic()
     context = prepare.build_context(question["question"], question["evidence"], question["db_path"])
     messages = [{"role": "system", "content": prompts.WRITE_SQL}, {"role": "user", "content": context}]
     try:
-        reply = client.chat(messages, temperature=0, model=model)
+        reply = client.chat(messages, model, url, temperature=0)
         sql = extract_sql(reply["text"])
         gold = evaluate.run_gold(question)
         correct = evaluate.is_correct(question["db_path"], sql, gold)
@@ -46,16 +45,22 @@ def extract_sql(text):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True)
-    parser.add_argument("--model", choices=config.MODELS, default=config.AGENT_MODEL)
+    parser.add_argument("--model", choices=["agent", "evaluation"], default="agent",
+                        help="agent: yerel agent model, evaluation: API'deki evaluation model")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
 
     questions = evaluate.sample(evaluate.load_questions(), args.limit)
     start = time.monotonic()
-    with ThreadPoolExecutor(config.EVAL_WORKERS) as pool:
-        rows = list(pool.map(lambda question: answer(question, args.model), questions))
+    if args.model == "agent":
+        model, url = config.AGENT_MODEL, config.AGENT_MODEL_URL
+    else:
+        model, url = config.EVALUATION_MODEL, config.EVALUATION_MODEL_URL
+    rows = []
+    for question in questions:
+        rows.append(answer(question, model, url))
     header = {"experiment": args.name, "dataset": "bird", "split": "dev", "limit": args.limit,
-              "question_count": len(rows), "system": "baseline", "code": evaluate.code_version(), "model": args.model, "temperature": 0,
+              "question_count": len(rows), "system": "baseline", "code": evaluate.code_version(), "model": model, "temperature": 0,
               "prompt": prompts.WRITE_SQL}
     config.RESULTS_DIR.mkdir(exist_ok=True)
     out_path = config.RESULTS_DIR / f"{args.name}.jsonl"

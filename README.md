@@ -2,7 +2,7 @@
 
 **Agentic Text-to-SQL with an agent loop, a final check and memory.**
 
-An agent model turns a natural-language question into SQL by calling tools: it searches for values, runs SQL and looks at the real result. It submits the SQL query it chooses as the answer; the answer passes a **final check**, in which an **evaluation model** judges it, and every answer that is returned has actually been executed. The agent model and the evaluation model are chosen separately: a small agent can be judged by a large model, or one model can do both.
+An agent model turns a natural-language question into SQL by calling tools: it searches for values, runs SQL and looks at the real result. It submits the SQL query it chooses as the answer; the answer passes a **final check**, in which an **evaluation model** judges it, and every answer that is returned has actually been executed. The agent model is a small local model; the evaluation model is a large model on an API, the same model that produced the training data.
 
 The project is being developed as an ICML paper and a course project. The main benchmark is BIRD (SQLite, with evidence).
 
@@ -33,7 +33,7 @@ Example: *"Which category had the most returns in 2025?"* → 1 → 2 → 4 (SQL
 |---|---|
 | The final answer is always really executed | Whether an unexecuted SQL is correct cannot be known |
 | Error notes say how to fix the error | A small model fixes a wrong column only when the note lists the real columns of the tables in its query |
-| The agent model and the evaluation model are chosen separately | Which model solves and which model judges is under the user's control |
+| A small local agent, judged by a large API model | The small model is the one to be trained; it does not notice its own mistakes, so a stronger model judges its answer |
 | No LLM and no agent framework in the harness | Every decision is plain Python: readable and reproducible |
 
 All decisions and the work they are based on (in Turkish): [docs/AGENTIC_FLOW.md](docs/AGENTIC_FLOW.md).
@@ -41,8 +41,9 @@ All decisions and the work they are based on (in Turkish): [docs/AGENTIC_FLOW.md
 ## Code
 
 ```
-config.py, run.py
-harness/      the flow, no LLM: agent.py (loop), database.py (SQLite), context/ (step 1), tools/ (one file per tool)
+config.py, run.py, debug.py
+harness/      the flow, no LLM: agent.py (loop), state.py (per-question state), database.py (SQLite), context/ (step 1),
+              tools/ (one file per tool)
 llm/          talking to the models: client.py, prompts.py
 experiments/  measurement: evaluate.py, baseline.py, report.py
 training/     data preparation for training: clean_bird.py, distinct_train.py
@@ -59,7 +60,7 @@ tests/        no API needed, a small test database
 | `harness/database.py` | 1, 5, 6 | SQLite: read-only execution, `EXPLAIN`, schema, profiles and column descriptions |
 | `llm/client.py`, `llm/prompts.py` | | Talking to the models; everything the models see (prompts and tool definitions) |
 | `experiments/` | | Evaluation on BIRD dev, the base (a tool-free single SQL), result tables. Every question, wherever it runs, is written to the experience log (`experience/log.jsonl`) for training the agent later |
-| `config.py` | | All constants, including the models (`MODELS`, `AGENT_MODEL`, `EVALUATION_MODEL`) |
+| `config.py` | | All constants, including the two models (`AGENT_MODEL`, `EVALUATION_MODEL`) and their addresses |
 
 Every part of the flow is always on; the ablation flag is `--no-memory` (no similar solved questions in the context). Details (in Turkish): [docs/KOD_YAPISI.md](docs/KOD_YAPISI.md).
 
@@ -101,14 +102,14 @@ python -m experiments.evaluate --name trial --limit 10
 python -m experiments.baseline --name trial_base --limit 10
 python -m experiments.report results/trial*.jsonl
 
-# The same evaluation with the large model as the agent model too
-python -m experiments.evaluate --name trial_large --limit 10 --agent-model nvidia/nemotron-3-ultra-550b-a55b
+# Every file under harness/, llm/ and experiments/ also runs on its own with a built-in example, e.g.
+python harness/tools/search_values.py
 
 # Tests (no API needed)
 pytest tests/ --deselect tests/test_client.py::test_api_answers
 ```
 
-The models and their addresses are in `config.py` (`MODELS`); adding another local model takes one line there and a second `mlx_lm.server` on another port.
+The models and their addresses are in `config.py`. The training data is kept read-only in `data/training/`.
 
 ## Documents
 

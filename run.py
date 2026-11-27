@@ -1,6 +1,6 @@
 """Tek bir soruyu baştan sona çalıştırır: agent'ın her adımını olduğu anda (terminalde renkli), cevabı ve cevabın
-gerçek sonucunu yazar. Kullanım: python run.py --db <sqlite yolu> "soru" [--evidence "..."] [--agent-model <model>]
-[--evaluation-model <model>]"""
+gerçek sonucunu yazar. Kullanım: python run.py --db <sqlite yolu> "soru" [--evidence "..."]. Soru verilmezse
+aşağıdaki örnek soru çalışır."""
 
 import argparse
 import json
@@ -12,6 +12,9 @@ from harness import agent, database
 # Terminal renkleri (ANSI). Çıktı bir dosyaya yönlendirilince renk kodu yazılmaz, düz metin kalır.
 BLUE, GREEN, YELLOW, RED, GRAY, BOLD = "34", "32", "33", "31", "90", "1"
 STOP_WORDS = ("Rejected", "Final check failed", "Not run again", "A reviewer judged", "Stopped:")
+EXAMPLE_DB = config.BIRD_TRAIN_DIR / "train_databases" / "trains" / "trains.sqlite"
+EXAMPLE_QUESTION = "Please list the IDs of all the cars on train no.1 that have 2 wheels."
+EXAMPLE_EVIDENCE = "train no.1 refers to train_id = 1; 2 wheels refers to wheels = 2"
 
 
 def paint(text, code):
@@ -20,13 +23,14 @@ def paint(text, code):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--db", required=True)
-    parser.add_argument("question")
+    parser.add_argument("--db")
+    parser.add_argument("question", nargs="?")
     parser.add_argument("--evidence", default="")
-    parser.add_argument("--agent-model", choices=config.MODELS, default=config.AGENT_MODEL)
-    parser.add_argument("--evaluation-model", choices=config.MODELS, default=config.EVALUATION_MODEL)
     args = parser.parse_args()
-    config.AGENT_MODEL, config.EVALUATION_MODEL = args.agent_model, args.evaluation_model
+    if args.question is None:  # örnek soru, veritabanı ve evidence'ıyla
+        args.db, args.question, args.evidence = str(EXAMPLE_DB), EXAMPLE_QUESTION, EXAMPLE_EVIDENCE
+    if args.db is None:
+        parser.error("--db gerekli")
 
     print(paint("Çalışıyor; her adım olduğu anda yazılır.\n", GRAY), flush=True)
     answer = agent.answer_question(args.question, args.evidence, args.db, show_step=show_step)
@@ -46,7 +50,7 @@ def main():
         print(paint(answer["error_message"], RED))
         return
     print(paint("SQL: ", BOLD) + answer["sql"])
-    result = database.execute(args.db, answer["sql"], config.ANSWER_TIMEOUT_SECONDS)
+    result = database.execute(args.db, answer["sql"], database.ANSWER_TIMEOUT_SECONDS)
     if not result["ok"]:
         print(paint(f"Hata: {result['error']}", RED))
         return

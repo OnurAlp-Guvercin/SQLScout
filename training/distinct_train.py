@@ -12,6 +12,8 @@ import numpy as np
 import config
 from harness.context import memory
 
+TRAIN_DISTINCT_RATIO = 0.25  # her veritabanından birbirine en az benzeyen soruların bu oranı seçilir
+
 
 def pick_distinct(vectors, count):
     """Birbirine en az benzeyen count satırın sırası. vectors normalize: dot product = cosine benzerliği.
@@ -43,7 +45,7 @@ def main():
     kept, before, after = [], [], []
     for group in by_database.values():
         vectors = memory.embed([memory.text(question["question"], question["evidence"]) for question in group])
-        chosen = pick_distinct(vectors, math.ceil(len(group) * config.TRAIN_DISTINCT_RATIO))
+        chosen = pick_distinct(vectors, math.ceil(len(group) * TRAIN_DISTINCT_RATIO))
         for number in chosen:
             kept.append(group[number])
         before.append(mean_closest(vectors))

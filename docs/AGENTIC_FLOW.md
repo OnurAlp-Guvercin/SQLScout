@@ -2,7 +2,7 @@
 
 **Agent loop, final check ve memory ile agentic Text-to-SQL.**
 
-Agent model soruyu tool'larla çözer: değer arar, SQL dener, sonuca bakar, düzeltir. Cevap olarak seçtiği SQL'i `submit` eder; cevap bir final check'ten geçer ve dönen her cevap gerçekten çalıştırılmıştır. Final check'te cevabı evaluation model değerlendirir. İki model de ayrı ayrı seçilir: agent model küçük ya da büyük olabilir; evaluation model ondan büyük de olabilir, aynı model de. Tasarımın dayandığı literatür [ARASTIRMA.md](ARASTIRMA.md), kodun yapısı [KOD_YAPISI.md](KOD_YAPISI.md) dosyasında.
+Agent model soruyu tool'larla çözer: değer arar, SQL dener, sonuca bakar, düzeltir. Cevap olarak seçtiği SQL'i `submit` eder; cevap bir final check'ten geçer ve dönen her cevap gerçekten çalıştırılmıştır. Final check'te cevabı evaluation model değerlendirir. Agent model yerel bir modeldir; evaluation model API'deki büyük modeldir (eğitim verisini de o üretti). Tasarımın dayandığı literatür [ARASTIRMA.md](ARASTIRMA.md), kodun yapısı [KOD_YAPISI.md](KOD_YAPISI.md) dosyasında.
 
 ## Akış
 
@@ -27,8 +27,8 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 | Terim | Anlamı |
 |---|---|
 | Agent | Tool çağırarak soruyu çözen döngü |
-| Agent model | Agent döngüsündeki model (şu an varsayılan `Qwen3.5-0.8B`); experience log'la eğitilecek model |
-| Evaluation model | Final check'te submit edilen cevabı değerlendiren model (şu an varsayılan `Nemotron 3 Ultra`); agent model'le aynı model de olabilir |
+| Agent model | Agent döngüsündeki yerel model (şu an `Qwen3.5-0.8B`); experience log'la eğitilecek model |
+| Evaluation model | Final check'te submit edilen cevabı değerlendiren, API'deki büyük model (şu an `Nemotron 3 Ultra`) |
 | Small model, large model | Yalnızca boyutu anlatır (ör. 0.8B, 550B); rol değildir |
 | Tool call | Agent'ın bir turda yaptığı tek istek (ör. `execute_sql`) |
 | Observation | Bir tool call'dan sonra agent'a dönen sonuç |
@@ -57,12 +57,12 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 
 ## Bileşenler
 
-- **Agent model:** Her adımda hangi tool'u çağıracağına karar verir. Varsayılanı yerel `Qwen3.5-0.8B`; hedef `Qwen3.5-4B`. Şimdilik eğitilmemiş hâliyle kullanılır; ileride experience log'la harness'ın içinde eğitilir.
+- **Agent model:** Her adımda hangi tool'u çağıracağına karar verir. Yerel `mlx_lm.server`'daki `Qwen3.5-0.8B`; hedef `Qwen3.5-4B`. Şimdilik eğitilmemiş hâliyle kullanılır; ileride experience log'la harness'ın içinde eğitilir.
 - **Harness (düz Python, LLM yok):** Tool'ları çalıştırır, kontrolleri ve final check'i yapar, agent'ı durdurur. Guardrail'leri de o uygular.
 - **Veritabanı (SQLite, salt okunur):** `execute_sql`. Doğru SQL agent'ın bağlamına hiç girmez, yalnızca puanlamada kullanılır.
-- **Evaluation model:** Submit edilen her cevabı değerlendirir (adım 7). Varsayılanı NVIDIA API'sindeki `Nemotron 3 Ultra` (550B, 55B aktif); hedef yerel `Qwen3.6-27B` (4-bit).
+- **Evaluation model:** Submit edilen her cevabı değerlendirir (adım 7). NVIDIA API'sindeki `Nemotron 3 Ultra` (550B, 55B aktif); train sorularında agent model olarak koşup eğitim verisini de o üretti. Hedef yerel `Qwen3.6-27B` (4-bit).
 
-Hangi modelin agent model, hangisinin evaluation model olacağı `config.py`'de (`AGENT_MODEL`, `EVALUATION_MODEL`) ya da koşu başına `--agent-model` ve `--evaluation-model` ile seçilir.
+İki modelin adı ve adresi `config.py`'de (`AGENT_MODEL`, `EVALUATION_MODEL`); model değiştirmek için orası düzenlenir.
 
 ## Akış adım adım
 
@@ -80,7 +80,7 @@ Harness agent'a şunları verir:
 - Soru ve varsa evidence.
 - Şema: tablolar, sütunlar, BIRD'ün sütun açıklamaları, foreign key'ler.
 - Column profile'ları. Metin sütunlarında en sık 10 değer (en fazla 10 farklı değeri olan sütunlarda, ör. `status`, bütün değerler); geri kalan değerleri agent gerekirse `search_values` ile bulur. Neredeyse her satırı farklı olan metin sütunlarında (ör. isimler, kodlar) yalnızca 3 örnek: on isim yazılışı öğretmez, yalnızca bağlamı uzatır. Değerlerinin çoğu uzun serbest metin olan sütunlarda (ör. yorumlar) hiç örnek yok; kırpılmış cümleler yazılış öğretmez. Sütun açıklamasını tekrar eden değer açıklaması yazılmaz. Sayısal sütunlarda yalnızca en küçük ve en büyük değer. Boşluklu, özel karakterli ya da SQL kelimesi olan adlar (ör. `` `order` `` tablosu) backtick içinde gösterilir; agent onları öyle yazar.
-- **Benzer çözülmüş sorular (memory):** Soruya en benzer, sistemin daha önce kendi koşularında doğru çözdüğü en fazla 3 soru, SQL'leriyle birlikte; şemadan sonra, evidence ve sorudan önce. Başlıkları "başka bir veritabanından gelebilirler, işine yararsa kullan" der; kullanıp kullanmamaya model karar verir. Benzerlik, soru + evidence metninin embedding'iyle (`Qwen3-Embedding-0.6B`) ölçülür; eşiğin altındakiler eklenmez. Memory boş başlar: her soru bitince cevabı embedding'iyle yazılır; dışarıdan (ör. BIRD'ün gold SQL'leri) hiçbir şey konmaz. "Doğru" sayılan: train'de (eğitim verisi toplanırken) gold'a göre doğru olanlar (`correct`); değerlendirmede ve kullanımda evaluation model'in onayladıkları (`label = ok`), çünkü orada gold'a bakmak kopya olur. Sorunun kendisi hiçbir zaman örnek olmaz: aynı soru daha önceki bir koşuda çözülmüş olabilir. Değerlendirmede yalnızca train ve aynı koşuda daha önce çözülmüş sorular örnek olur; koşu, adı (`--name`) ve başlama zamanıyla ayırt edilir: aynı sorular yeniden ölçülünce, aynı adla bile, önceki koşunun cevapları görünmez. Sorular aynı anda çalıştığı için bir sorunun aynı koşudan hangi örnekleri göreceği bitiş sırasına bağlıdır; gösterilen örnekler sonuç satırına yazılır (`memory_examples`). Cevabı değerlendiren evaluation model (adım 7) bu örnekleri görmez.
+- **Benzer çözülmüş sorular (memory):** Soruya en benzer, sistemin daha önce kendi koşularında doğru çözdüğü en fazla 3 soru, SQL'leriyle birlikte; şemadan sonra, evidence ve sorudan önce. Başlıkları "başka bir veritabanından gelebilirler, işine yararsa kullan" der; kullanıp kullanmamaya model karar verir. Benzerlik, soru + evidence metninin embedding'iyle (`Qwen3-Embedding-0.6B`) ölçülür; eşiğin altındakiler eklenmez. Memory boş başlar: her soru bitince cevabı embedding'iyle yazılır; dışarıdan (ör. BIRD'ün gold SQL'leri) hiçbir şey konmaz. "Doğru" sayılan: train'de (eğitim verisi toplanırken) gold'a göre doğru olanlar (`correct`); değerlendirmede ve kullanımda evaluation model'in onayladıkları (`label = ok`), çünkü orada gold'a bakmak kopya olur. Soru daha önce çözüldüyse kendisi de örnek olarak gelir; aynı soru birden çok kez çözüldüyse bir kez. Değerlendirmede yalnızca train ve aynı koşuda daha önce çözülmüş sorular örnek olur; koşu, adı (`--name`) ve başlama zamanıyla ayırt edilir: aynı sorular yeniden ölçülünce, aynı adla bile, önceki koşunun cevapları görünmez. Sorular sırayla çalışır: bir soru aynı koşuda kendisinden önce çözülenleri görebilir; gösterilen örnekler sonuç satırına yazılır (`memory_examples`). Cevabı değerlendiren evaluation model (adım 7) bu örnekleri görmez.
 
 BIRD dev'de bu bağlam en fazla ~12K token; modelin bağlam sınırının çok altında.
 
@@ -171,7 +171,7 @@ Agent şu durumlarda cevap kabul edilmeden durur: final check 2 kez geçmedi, ay
 | Sonuçlar BIRD'ün resmi kuralıyla karşılaştırılır (result key) | "Aynı sonuç" tek bir yerde tanımlıdır | BIRD |
 | Adım 1 olabildiğince çok bilgi verir (sütun açıklamaları, column profile'ları) | Her search bir tool call harcar. Bilgi baştan gelirse budget denemeye kalır | DualSQL, HarnessSQL |
 | Her cevabı evaluation model, gerekçesiyle değerlendirir | Çalışan bir SQL yanlış da olabilir; küçük model kendi yanlışını fark etmez. Tek bir kontrol her şeye bakar (sorunun istemediği sütunlar dahil); JSON cevap okunması kolay bir karar ve gerekçe verir, gerekçe agent'ın cevabını düzeltmesine yarar | — |
-| Agent model ve evaluation model ayrı seçilir | Hangi modelin soruyu çözdüğü, hangisinin cevabı değerlendirdiği kullanıcının kontrolündedir: küçük bir agent'ı büyük bir model değerlendirebilir, bir model kendi cevabını da değerlendirebilir | — |
+| Küçük yerel agent, büyük API modeli değerlendirir | Eğitilecek olan küçük yerel modeldir; küçük model kendi yanlışını fark etmediği için cevabı daha güçlü bir model değerlendirir | — |
 | Fallback yalnızca submit edilmiş bir SQL'dir | Agent veriyi keşfedebildiği için en son çalışan sorgu bir keşif sorgusu olabilir; submit edilen SQL ise agent'ın "cevabım bu" dediği sorgudur. Kabul edilmediği için `fallback` etiketiyle düşük güvenli döner | — |
 | Benzer çözülmüş sorular bağlama eklenir (memory) | Çözülmüş bir sorunun SQL'i benzer bir sorunun kalıbını gösterir (oran, en büyük, join); harness benzer bir soru geldiğinde önceki çözümlerden yararlanır. Değerlendirmede gold yerine evaluation model'in onayı kullanılır ve başka koşuların cevapları görünmez, böylece ölçüm kopya içermez | DAIL-SQL, ReasoningBank |
 | Agent harness içinde eğitilir | Harness dışında eğitilen model, harness'ta kullanıldığında 30.4'ten 9.6'ya düşüyor | HarnessSQL |
@@ -186,7 +186,7 @@ Akışın 8 adımı BIRD üzerinde tamam. Sıradaki aşamalar [KOD_YAPISI.md](KO
 - **Base:** aynı sorularda tool'suz tek SQL (`experiments/baseline.py`); agentic sistem bununla karşılaştırılır.
 - **Evaluation model'in kararları da ölçülür:** onayladığı ya da reddettiği SQL de puanlanır; özet, kaç onayın doğru, kaç reddin aslında doğru cevaba olduğunu yazar.
 - **Bir test için** 10 soru yeter (`--limit 10`). Kıyaslamalar en az 3 tekrar koşuyla yapılır (her koşu ayrı bir `--name`). Gold SQL soru başına bir kez, ana sorgu süre sınırıyla (200 saniye) çalıştırılır.
-- **Model karşılaştırmaları:** aynı sorularda farklı agent model ve evaluation model ikilileri `--agent-model` ve `--evaluation-model` ile koşulur.
+- **Base'in iki hâli:** tool'suz tek SQL'i agent model de (`--model agent`) evaluation model de (`--model evaluation`) yazabilir.
 - **Ablation:** bir parçanın katkısı ölçülmek istendiğinde o parçayı kapatan bir flag eklenir. `--no-memory`: bağlama benzer çözülmüş sorular eklenmez, memory'ye de yazılmaz.
 
 Bütün eşikler başlangıç değeridir; ölçülerek ayarlanır.

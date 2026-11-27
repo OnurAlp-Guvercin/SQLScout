@@ -1,7 +1,7 @@
 """Modellerin gördüğü her şey: prompt metinleri ve tool tanımları. Prompt'u değiştirmek için bakılacak yer burası.
 Model İngilizce okuduğu için metinler İngilizce."""
 
-import config
+from harness import database
 
 SQL_RULES = """Rules:
 - Use only tables and columns shown in the schema. Write names as the schema writes them: names with \
@@ -33,7 +33,7 @@ one tool in each turn. You decide what to do and in which order:
 answers the question, or to explore the data when you are not sure about something (e.g. which values a column \
 holds or how two tables are linked).
 - `search_values` finds how a value is written in the database and in which column. The value samples show at most \
-{config.PROFILE_TOP_VALUES} values per column.
+{database.PROFILE_TOP_VALUES} values per column.
 - `submit` gives your final answer: when a query you ran answers the question, submit exactly that query. It must \
 return only what the question asks for: leave out helper columns you added only while exploring.
 
@@ -87,3 +87,7 @@ SUBMIT = {"type": "function", "function": {
 }}
 
 TOOLS = [SEARCH_VALUES, EXECUTE_SQL, SUBMIT]
+
+
+if __name__ == "__main__":  # modellerin gördüğü prompt'lar ve tool adları
+    print(AGENT, EVALUATE_ANSWER, [tool["function"]["name"] for tool in TOOLS], sep="\n\n")

@@ -23,10 +23,10 @@ def recording(monkeypatch, calls):
     """Agent model'in her isteğini (model, temperature) olarak kaydeder; evaluation model'in isteği tool'suzdur."""
     fake = client.chat
 
-    def chat(messages, tools=None, temperature=None, model=None):
+    def chat(messages, model=None, url=None, temperature=None, tools=None):
         if tools:
             calls.append((model, temperature))
-        return fake(messages, tools=tools, temperature=temperature, model=model)
+        return fake(messages, model, url, temperature=temperature, tools=tools)
 
     monkeypatch.setattr(client, "chat", chat)
 
@@ -82,8 +82,8 @@ def test_long_result_says_how_many_rows_are_shown(db, fake_model):
     replies += [execute_reply("SELECT id FROM items"), submit_reply("SELECT id FROM items")]
     agent.answer_question("List all items.", "", db)
     text = observation(seen[1][-1])
-    assert f"150 rows (first {config.SHOWN_ROWS} shown):" in text  # kırpma
-    assert len(text.splitlines()) == 2 + config.SHOWN_ROWS + 1  # başlık, satırlar ve kırpma notu
+    assert f"150 rows (first {execute_sql.SHOWN_ROWS} shown):" in text  # kırpma
+    assert len(text.splitlines()) == 2 + execute_sql.SHOWN_ROWS + 1  # başlık, satırlar ve kırpma notu
     assert text.endswith(execute_sql.TRIMMED_HINT)  # hepsini görmeden submit edebilir
 
 
@@ -193,7 +193,7 @@ def test_stuck_agent_samples_its_next_step(db, fake_model, monkeypatch):
     calls = []
     recording(monkeypatch, calls)
     agent.answer_question("How many items?", "", db)
-    retry = config.RETRY_TEMPERATURE
+    retry = agent.RETRY_TEMPERATURE
     assert [temperature for _, temperature in calls] == [None, retry, None, None, None, retry]  # ret ve tekrardan sonra
 
 
@@ -203,11 +203,11 @@ def test_agent_samples_after_a_query_rejected_by_the_pre_check(db, fake_model, m
     calls = []
     recording(monkeypatch, calls)
     agent.answer_question("How many items?", "", db)
-    assert [temperature for _, temperature in calls] == [None, config.RETRY_TEMPERATURE, None]  # "no such column"dan sonra
+    assert [temperature for _, temperature in calls] == [None, agent.RETRY_TEMPERATURE, None]  # "no such column"dan sonra
 
 
 def test_agent_model_error_stops_the_agent_and_is_logged(db, fake_model, monkeypatch):
-    def agent_model_down(messages, tools=None, temperature=None, model=None):
+    def agent_model_down(messages, model=None, url=None, temperature=None, tools=None):
         raise RuntimeError("Insufficient Memory")
 
     monkeypatch.setattr(client, "chat", agent_model_down)
@@ -233,10 +233,10 @@ def test_second_rejected_answer_stops_the_agent_with_the_last_one_as_fallback(db
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL), execute_reply(EMPTY_SQL), submit_reply(EMPTY_SQL)]
     fake = client.chat
 
-    def evaluation_model_says_no(messages, **kwargs):
+    def evaluation_model_says_no(messages, *args, **kwargs):
         if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             return text_reply('{"reason": "Wrong.", "correct": false}')
-        return fake(messages, **kwargs)
+        return fake(messages, *args, **kwargs)
 
     monkeypatch.setattr(client, "chat", evaluation_model_says_no)
     answer = agent.answer_question("How many items?", "", db)
@@ -267,10 +267,10 @@ def test_answer_is_accepted_when_the_evaluation_model_cannot_be_reached(db, fake
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
     fake = client.chat
 
-    def evaluation_model_down(messages, **kwargs):
+    def evaluation_model_down(messages, *args, **kwargs):
         if messages[0]["content"] == prompts.EVALUATE_ANSWER:
             raise RuntimeError("Modele ulaşılamadı")
-        return fake(messages, **kwargs)
+        return fake(messages, *args, **kwargs)
 
     monkeypatch.setattr(client, "chat", evaluation_model_down)
     answer = agent.answer_question("How many items?", "", db)
@@ -288,23 +288,13 @@ def test_agent_and_evaluation_requests_go_to_their_own_models(db, fake_model, mo
     models = []
     fake = client.chat
 
-    def chat(messages, tools=None, temperature=None, model=None):
+    def chat(messages, model=None, url=None, temperature=None, tools=None):
         models.append(model)
-        return fake(messages, tools=tools, temperature=temperature, model=model)
+        return fake(messages, model, url, temperature=temperature, tools=tools)
 
     monkeypatch.setattr(client, "chat", chat)
     agent.answer_question("How many items?", "", db)
     assert models == ["agent", "agent", "judge"]  # iki agent adımı, sonra submit'in değerlendirmesi
-
-
-def test_agent_model_can_also_be_the_evaluation_model(db, fake_model, monkeypatch):
-    monkeypatch.setattr(config, "AGENT_MODEL", config.EVALUATION_MODEL)
-    replies, _ = fake_model
-    replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
-    answer = agent.answer_question("How many items?", "", db)
-    assert answer["label"] == "ok" and len(answer["evaluations"]) == 1  # cevabı yine evaluation model değerlendirdi
-    record = json.loads(config.EXPERIENCE_LOG.read_text())
-    assert record["agent_model"] == record["evaluation_model"] == config.EVALUATION_MODEL
 
 
 def reply_with(name, arguments, text=""):

@@ -29,18 +29,18 @@ svg, divs = [], []
 
 def lane_headers():
     heads = [
-     ('agent','AGENT MODEL','varsayılan Qwen3.5-0.8B · hedef Qwen3.5-4B',
+     ('agent','AGENT MODEL','Qwen3.5-0.8B (yerel) · hedef Qwen3.5-4B',
       '<b>Şimdi:</b> eğitilmemiş. <b>İleride:</b> harness içinde, experience log\'la eğitim (yöntem açık)',
-      '<b>Rolü:</b> hangi tool\'u çağıracağına karar verir: değer arar, SQL dener, sonuca bakar, düzeltir. Küçük ya da büyük bir model olabilir'),
+      '<b>Rolü:</b> hangi tool\'u çağıracağına karar verir: değer arar, SQL dener, sonuca bakar, düzeltir. Yerel bir model'),
      ('harness','HARNESS (LLM yok)','düz Python',
       'Context preparation, search_values, pre-check, sonucu metne çevirme, final check, durma kararı',
       '<b>Guardrail\'ler:</b> okunamayan çağrı reddedilir · aynı çağrı tekrarı yok · uzun sonuç kırpılır · budget azalınca submit hatırlatması'),
      ('db','GERÇEK VERİTABANI','SQLite, salt okunur',
       '<i>execute_sql</i> tool\'u olarak sunulur',
       '<b>Kural:</b> gönderilen her cevap gerçekten çalıştırılmış olur'),
-     ('evaluation','EVALUATION MODEL','varsayılan Nemotron 3 Ultra · hedef Qwen3.6-27B',
+     ('evaluation','EVALUATION MODEL','Nemotron 3 Ultra (API) · hedef Qwen3.6&#8209;27B',
       'Submit edilen her cevabı ayrı ve temiz bir context\'te değerlendirir: önce sütunlar, sonra satırlar',
-      '<b>Rolü:</b> cevabı gerekçesiyle onaylar ya da reddeder. Agent model\'den büyük de olabilir, aynı model de'),
+      '<b>Rolü:</b> cevabı gerekçesiyle onaylar ya da reddeder. API\'deki büyük model; eğitim verisini de o üretti'),
     ]
     for x,(k,t,s,a,b) in zip([LX[0],LX[2],LX[3],LX[4]],heads):
         stroke,fill,bg=C[k]

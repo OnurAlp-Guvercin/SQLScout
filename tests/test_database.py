@@ -10,7 +10,7 @@ from harness import database
 
 
 def execute(db, sql):
-    return database.execute(db, sql, config.EXPLORE_TIMEOUT_SECONDS)
+    return database.execute(db, sql, database.EXPLORE_TIMEOUT_SECONDS)
 
 
 def test_write_query_is_rejected(db):
@@ -29,7 +29,7 @@ def test_row_limit_and_row_count(db):
     result = execute(db, "SELECT * FROM items")
     assert result["ok"]
     assert result["columns"] == ["id", "city", "price", "status"]
-    assert len(result["rows"]) == config.MAX_RESULT_ROWS
+    assert len(result["rows"]) == database.MAX_RESULT_ROWS
     assert result["row_count"] == 150
 
 
@@ -84,7 +84,7 @@ def test_fts5_trigram_is_available():
 
 
 def test_too_many_rows_is_an_error(db, monkeypatch):
-    monkeypatch.setattr(config, "MAX_TOTAL_ROWS", 100)
+    monkeypatch.setattr(database, "MAX_TOTAL_ROWS", 100)
     result = execute(db, "SELECT a.id, b.id FROM items a, items b")  # JOIN koşulu unutulmuş: 22500 satır
     assert not result["ok"]
     assert result["error"] == ("Too many rows: the result has more than 100 different rows. "
@@ -93,7 +93,7 @@ def test_too_many_rows_is_an_error(db, monkeypatch):
 
 def test_repeated_rows_do_not_count_toward_the_row_limit(db, monkeypatch):
     """BIRD satır kümesine bakar: aynı satırın binlerce tekrarı tek satırdır, sonuç geçerlidir."""
-    monkeypatch.setattr(config, "MAX_TOTAL_ROWS", 100)
+    monkeypatch.setattr(database, "MAX_TOTAL_ROWS", 100)
     result = execute(db, "SELECT a.city FROM items a, items b")  # 22500 satır, 3 farklı satır
     assert result["ok"] and result["row_count"] == 22500
 
@@ -144,7 +144,7 @@ def test_profile(db):
     identifier = columns["id"]
     assert identifier["distinct"] == 150
     assert not identifier["all_values_shown"]
-    assert len(identifier["top_values"]) == config.PROFILE_TOP_VALUES
+    assert len(identifier["top_values"]) == database.PROFILE_TOP_VALUES
 
     assert columns["price"]["min"] == 0
     assert columns["price"]["max"] == 149 * 1.5
