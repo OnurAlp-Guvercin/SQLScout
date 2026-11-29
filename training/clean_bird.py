@@ -1,4 +1,4 @@
-"""Gold temizliği (eğitimden önce, bir kez): train ve val (BIRD dev) sorularının gold SQL'i çalıştırılır. Hata veren,
+"""Gold temizliği (eğitimden önce, bir kez): train ve dev sorularının gold SQL'i çalıştırılır. Hata veren,
 zaman aşımına uğrayan ya da boş (yalnızca 0/NULL) dönen sorular silinir ve json dosyasının üzerine yazılır. Train'in
 question_id'si yoktur; dosyadaki sırası question_id olur. Temiz dosyada yeniden çalıştırılırsa bir şey değişmez.
 Kullanım: python -m training.clean_bird"""

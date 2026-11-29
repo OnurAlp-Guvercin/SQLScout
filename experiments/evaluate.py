@@ -12,6 +12,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from tqdm import tqdm
+
 import config
 from experiments import report
 from harness import agent, database
@@ -24,11 +26,14 @@ SAMPLE_SEED = 0  # --limit n: soruların bu seed'le seçilmiş sabit bir örnekl
 
 def load_questions(split="dev"):
     """BIRD soruları (temizlenmiş train.json ya da dev.json); her soru kendi veritabanının yolunu (db_path) da taşır.
-    Train'in question_id'lerini training/clean_bird.py yazar."""
+    Train'in question_id'lerini training/clean_bird.py yazar. train.json veritabanı veritabanı sıralı: train soruları
+    SAMPLE_SEED ile karıştırılır, erken duran bir koşunun verisi de bütün veritabanlarından gelir."""
     with open(bird_dir(split) / f"{split}.json") as file:
         questions = json.load(file)
     for question in questions:
         question["db_path"] = str(database_path(question["db_id"], split))
+    if split == "train":
+        random.Random(SAMPLE_SEED).shuffle(questions)
     return questions
 
 
@@ -168,12 +173,13 @@ def main():
     with open(out_path, "a" if resume else "w") as out:
         if not resume:
             out.write(json.dumps(experiment_header(args, len(questions))) + "\n")
-        for question in questions:
+        progress = tqdm(questions, desc="sorular", unit="soru")  # terminalde (stderr) ilerleme çubuğu
+        for question in progress:
             row = run_one(question, run, args.split)
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
+            out.flush()
             rows.append(row)
-            if len(rows) % 10 == 0:
-                print(f"{len(rows)}/{len(questions)}", flush=True)
+            progress.set_postfix(doğru=f"{sum(r['correct'] for r in rows) / len(rows):.0%}")
     report.summary(rows, time.monotonic() - start)
     print(f"Sonuç: {out_path}")
 

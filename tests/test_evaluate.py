@@ -142,3 +142,15 @@ def test_train_questions_come_from_train_json(tmp_path, monkeypatch):
     questions = evaluate.load_questions("train")
     assert [question["question_id"] for question in questions] == [5]
     assert questions[0]["db_path"] == str(evaluate.database_path("shop", "train"))
+
+
+def test_train_questions_come_in_a_fixed_mixed_order(tmp_path, monkeypatch):
+    """train.json veritabanı veritabanı sıralı: karışık sıra erken duran koşuya da bütün veritabanlarını getirir."""
+    rows = [{"question_id": number, "db_id": f"db{number // 10}", "question": "q", "evidence": "", "SQL": "SELECT 1"}
+            for number in range(40)]
+    (tmp_path / "train.json").write_text(json.dumps(rows))
+    monkeypatch.setattr(config, "BIRD_TRAIN_DIR", tmp_path)
+    first = [question["question_id"] for question in evaluate.load_questions("train")]
+    assert first == [question["question_id"] for question in evaluate.load_questions("train")]
+    assert sorted(first) == list(range(40)) and first != list(range(40))
+    assert len({number // 10 for number in first[:8]}) > 1

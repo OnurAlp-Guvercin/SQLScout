@@ -16,7 +16,8 @@ TEMPERATURE = 0  # agent model ve evaluation model her adımda en olası cevabı
 TOP_P = 0.8
 MAX_NEW_TOKENS = 1024
 LLM_TIMEOUT_SECONDS = 300  # bir isteğin toplam süresi; geçerse kesilip yeniden denenir
-LLM_RETRIES = 8  # geçici hatada bekleme 5, 10, 20, ... 320 sn
+LLM_RETRIES = 9  # geçici hatada bekleme 2, 4, 8, ... 256 sn (toplam ~8.5 dk)
+RETRY_FIRST_WAIT_SECONDS = 2  # 429'ların çoğu tek bir kısa beklemeyle geçiyor
 
 last_api_request = 0.0  # API'ye son isteğin gönderildiği an (time.monotonic)
 
@@ -63,7 +64,7 @@ def request_body(messages, temperature, tools, model):
 
 
 def post(url, body, headers):
-    """İsteği gönderir. Geçici hatada (408, 429, 5xx, API'de kopan bağlantı) bekleyip yeniden dener: 5, 10, 20, ...
+    """İsteği gönderir. Geçici hatada (408, 429, 5xx, API'de kopan bağlantı) bekleyip yeniden dener: 2, 4, 8, ...
     sn, LLM_RETRIES kez. Yerel sunucuya bağlanılamazsa hemen hata verir (sunucu kapalı). Key yanlışsa ya da kredi
     bittiyse (401, 402) koşu durur: her soru etkilenir."""
     for attempt in range(LLM_RETRIES):
@@ -82,7 +83,7 @@ def post(url, body, headers):
         except (OSError, http.client.HTTPException, ValueError) as error:  # bağlantı yok ya da koptu, zaman aşımı
             if last or not url.startswith("https://"):
                 raise RuntimeError(f"Modele ulaşılamadı ({url}): {error}") from error
-        time.sleep(5 * 2 ** attempt)
+        time.sleep(RETRY_FIRST_WAIT_SECONDS * 2 ** attempt)
 
 
 def is_temporary(code):
