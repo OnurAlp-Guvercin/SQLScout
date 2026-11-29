@@ -123,16 +123,52 @@ def test_the_header_records_what_the_memory_held_when_the_run_started():
     assert evaluate.memory_rows() == {"train": 1}
 
 
-def test_train_questions_already_in_the_experience_log_are_known(db, fake_model):
-    """Yarıda kalan train koşusu kaldığı yerden sürer: cevabı log'da olan soru yeniden çözülmez."""
+def run_main(monkeypatch, tmp_path, questions, *argv):
+    """evaluate.main'i verilen sorularla çalıştırır; sonuçlar tmp_path/results'a yazılır."""
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(evaluate, "load_questions", lambda split="dev": [dict(question) for question in questions])
+    monkeypatch.setattr("sys.argv", ["evaluate", *argv])
+    evaluate.main()
+
+
+def items_question(number):
+    return {"question_id": number, "db_id": "shop", "question": "How many items?", "evidence": "",
+            "SQL": "SELECT COUNT(id) FROM items"}
+
+
+def test_a_stopped_run_goes_on_where_it_stopped_with_the_same_name(db, fake_model, monkeypatch, tmp_path):
+    """Aynı adla yeniden başlatılan koşu cevaplanmış soruları atlar; satırlar aynı dosyaya eklenir, header bir kez."""
     replies, _ = fake_model
-    replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]
-    question = {"question_id": 3, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",
-                "SQL": "SELECT COUNT(id) FROM items"}
-    assert evaluate.already_answered("train", "collect") == set()
-    evaluate.run_one(question, run="collect 2026-11-13 18:00:49", split="train")
-    assert evaluate.already_answered("train", "collect") == {3} and evaluate.already_answered("dev", "collect") == set()
-    assert evaluate.already_answered("train", "collect_small") == set()  # başka bir koşu soruyu yeniden çözer
+    questions = [items_question(1) | {"db_path": db}, items_question(2) | {"db_path": db}]
+    replies += [submit_reply("SELECT COUNT(*) FROM items")]
+    run_main(monkeypatch, tmp_path, questions[:1], "--name", "trial")
+    replies += [submit_reply("SELECT COUNT(*) FROM items")]  # yalnızca 2. soru için cevap var
+    run_main(monkeypatch, tmp_path, questions, "--name", "trial")
+    lines = (tmp_path / "results" / "trial.jsonl").read_text().splitlines()
+    assert len(lines) == 3 and json.loads(lines[0])["experiment"] == "trial"
+    assert [json.loads(line)["question_id"] for line in lines[1:]] == [1, 2]
+    runs = {json.loads(line)["run"] for line in config.EXPERIENCE_LOG.read_text().splitlines()}
+    assert len(runs) == 1  # sürdürülen koşu memory'de aynı koşu sayılır
+
+
+def test_a_run_without_a_name_gets_a_new_file(db, fake_model, monkeypatch, tmp_path):
+    replies, _ = fake_model
+    replies += [submit_reply("SELECT COUNT(*) FROM items")]
+    run_main(monkeypatch, tmp_path, [items_question(1) | {"db_path": db}])
+    [path] = (tmp_path / "results").glob("dev_*.jsonl")
+    assert json.loads(path.read_text().splitlines()[0])["experiment"] == path.stem
+
+
+def test_a_run_with_other_settings_does_not_go_on(tmp_path):
+    """Ayarlar değiştiyse aynı adla sürmez; neyin değiştiği söylenir."""
+    path = tmp_path / "trial.jsonl"
+    old = {"split": "dev", "limit": 10, "config": {"config.AGENT_MODEL": "a"}, "prompts": {"AGENT": "p"}}
+    path.write_text(json.dumps(old) + "\n" + json.dumps({"question_id": 1}) + "\n")
+    assert evaluate.resume(path, old, evaluate.SETUP_KEYS) == (old, [{"question_id": 1}])
+    changed = old | {"limit": 20, "config": {"config.AGENT_MODEL": "b"}}
+    with pytest.raises(SystemExit, match="limit, config.AGENT_MODEL"):
+        evaluate.resume(path, changed, evaluate.SETUP_KEYS)
+    assert evaluate.resume(tmp_path / "new.jsonl", changed, evaluate.SETUP_KEYS) == (changed, [])
 
 
 def test_train_questions_come_from_train_json(tmp_path, monkeypatch):

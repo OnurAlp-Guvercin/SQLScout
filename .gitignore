@@ -7,8 +7,9 @@ data/
 # Yerel model dosyaları (agent model, embedding modeli; ~2.7 GB); README'de nasıl indirileceği yazıyor
 models/
 
-# Çalışma sırasında biriken kayıtlar (experience log)
+# Çalışma sırasında biriken kayıtlar (experience log) ve koşuların terminal çıktısı
 experience/
+results/*.log
 
 # Python
 .venv/

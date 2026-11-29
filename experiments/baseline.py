@@ -1,7 +1,8 @@
 """Base: tool'suz tek SQL. Model adım 1'in bağlamını görür ve tek seferde bir SQL yazar (temperature 0); agent loop,
 tool ve final check yoktur. Agentic sistem bununla karşılaştırılır; sonuç dosyası evaluate.py'ninkiyle aynı
 biçimdedir, report.py ikisini de okur.
-Kullanım: python -m experiments.baseline --name <deney> [--model agent|evaluation] [--limit n] → results/<deney>.jsonl"""
+Kullanım: python -m experiments.baseline [--name <deney>] [--model agent|evaluation] [--limit n] → results/<deney>.jsonl
+Ad verilmezse "base_<model>" ve başlama zamanı; aynı adla yeniden başlatılan koşu kaldığı yerden sürer."""
 
 import argparse
 import json
@@ -12,6 +13,8 @@ from experiments import evaluate, report
 from harness.agent import clean_sql
 from harness.context import prepare
 from llm import client, prompts
+
+SETUP_KEYS = ("split", "limit", "model", "temperature", "prompt")  # aynı adla sürdürülen koşuda bunlar değişmemeli
 
 
 def answer(question, model, url):
@@ -44,31 +47,41 @@ def extract_sql(text):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--name", required=True)
+    parser.add_argument("--name", help="verilmezse base_<model> ve başlama zamanı; aynı adla koşu kaldığı yerden sürer")
     parser.add_argument("--model", choices=["agent", "evaluation"], default="agent",
                         help="agent: yerel agent model, evaluation: API'deki evaluation model")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
+    args.name = args.name or f"base_{args.model}_{time.strftime('%Y%m%d_%H%M%S')}"
 
     questions = evaluate.sample(evaluate.load_questions(), args.limit)
-    start = time.monotonic()
     if args.model == "agent":
         model, url = config.AGENT_MODEL, config.AGENT_MODEL_URL
     else:
         model, url = config.EVALUATION_MODEL, config.EVALUATION_MODEL_URL
-    rows = []
-    for question in questions:
-        rows.append(answer(question, model, url))
     header = {"experiment": args.name, "dataset": "bird", "split": "dev", "limit": args.limit,
-              "question_count": len(rows), "system": "baseline", "code": evaluate.code_version(), "model": model, "temperature": 0,
-              "prompt": prompts.WRITE_SQL}
+              "question_count": len(questions), "system": "baseline", "code": evaluate.code_version(), "model": model,
+              "temperature": 0, "prompt": prompts.WRITE_SQL}
     config.RESULTS_DIR.mkdir(exist_ok=True)
     out_path = config.RESULTS_DIR / f"{args.name}.jsonl"
-    with open(out_path, "w") as out:
-        out.write(json.dumps(header) + "\n")
-        for row in rows:
+    is_new = not out_path.exists()
+    header, rows = evaluate.resume(out_path, header, SETUP_KEYS)
+    answered = {row["question_id"] for row in rows}
+    questions = [question for question in questions if question["question_id"] not in answered]
+    if not questions:
+        print(f"{out_path.name}: çözülecek soru kalmadı.")
+        return
+
+    start = time.monotonic()
+    with open(out_path, "a") as out:
+        if is_new:
+            out.write(json.dumps(header) + "\n")
+        for question in questions:
+            row = answer(question, model, url)
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
-    report.summary(rows, time.monotonic() - start)
+            out.flush()
+            rows.append(row)
+    report.summary(rows, time.monotonic() - start)  # bütün koşu: sürdürülen koşuda önceki satırlar da
     print(f"Sonuç: {out_path}")
 
 

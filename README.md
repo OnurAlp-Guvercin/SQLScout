@@ -95,7 +95,8 @@ mlx_lm.server --model models/Qwen3.5-0.8B --port 8080 --chat-template-args '{"en
 # A single question: prints every step of the agent
 python run.py --db data/bird/dev/dev_databases/california_schools/california_schools.sqlite "How many schools are in Alameda county?"
 
-# Evaluation and the base on the same questions
+# Evaluation and the base on the same questions (each run writes results/<name>.jsonl; without --name the name is
+# the start time; starting a stopped run again with the same name goes on where it stopped)
 python -m experiments.evaluate --name trial --limit 10
 python -m experiments.baseline --name trial_base --limit 10
 python -m experiments.report results/trial*.jsonl
