@@ -5,7 +5,7 @@ from pathlib import Path
 
 # Modeller. Agent model yerel mlx_lm.server'da (komut CLAUDE.md'de; adı, sunucuya --model ile verilen klasördür).
 # Evaluation model NVIDIA API'sindeki büyük model (key .env'de).
-AGENT_MODEL = "models/Qwen3.5-0.8B"
+AGENT_MODEL = "models/Qwen3.5-0.8B-sft"
 AGENT_MODEL_URL = "http://127.0.0.1:8080/v1"
 EVALUATION_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 EVALUATION_MODEL_URL = "https://integrate.api.nvidia.com/v1"

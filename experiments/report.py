@@ -46,6 +46,8 @@ def table(paths):
     for path in paths:
         lines = open(path).read().splitlines()
         header, rows = json.loads(lines[0]), [json.loads(line) for line in lines[1:]]
+        if header.get("system") == "pass_rate":  # correct orada doğru rollout sayısı; özeti training/4_pass_rate.py yazar
+            continue
         accuracy = f"{100 * sum(bool(row['correct']) for row in rows) / len(rows):.1f}%"
         executions = sum(row.get("executions", 0) for row in rows) / len(rows)
         calls = sum(row.get("tool_calls", 0) for row in rows) / len(rows)

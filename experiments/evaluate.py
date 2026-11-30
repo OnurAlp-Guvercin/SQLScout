@@ -28,7 +28,7 @@ SETUP_KEYS = ("split", "limit", "config", "prompts")  # aynı adla sürdürülen
 
 def load_questions(split="dev"):
     """BIRD soruları (temizlenmiş train.json ya da dev.json); her soru kendi veritabanının yolunu (db_path) da taşır.
-    Train'in question_id'lerini training/clean_bird.py yazar. train.json veritabanı veritabanı sıralı: train soruları
+    Train'in question_id'lerini training/1_clean_bird.py yazar. train.json veritabanı veritabanı sıralı: train soruları
     SAMPLE_SEED ile karıştırılır, erken duran bir koşunun verisi de bütün veritabanlarından gelir."""
     with open(bird_dir(split) / f"{split}.json") as file:
         questions = json.load(file)
@@ -156,8 +156,9 @@ def code_version():
     yoksa None. Harness'ın notları da koddadır; aynı commit ve aynı hash aynı kod demektir."""
     def git(*command):
         return subprocess.run(["git", *command], cwd=config.PROJECT_DIR, capture_output=True, text=True).stdout
-    diff = git("diff", "HEAD")
-    for name in git("ls-files", "--others", "--exclude-standard").split():  # henüz git'e eklenmemiş dosyalar
+    not_results = ":(exclude)results"  # sonuç dosyaları kod değil; koşu sürdükçe değişiyorlar
+    diff = git("diff", "HEAD", "--", ".", not_results)
+    for name in git("ls-files", "--others", "--exclude-standard", "--", ".", not_results).splitlines():  # yeni dosyalar
         diff += name + (config.PROJECT_DIR / name).read_text(errors="replace")
     return {"commit": git("rev-parse", "HEAD").strip(),
             "uncommitted_diff_sha256": hashlib.sha256(diff.encode()).hexdigest() if diff else None}
