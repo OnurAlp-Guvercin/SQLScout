@@ -1,8 +1,9 @@
 """DAPO verisi: pass rate filtresi. training/4_pass_rate.py'nin sonucundan SFT'li modelin bazen çözdüğü (N rollout'un 1..N-1'i
-doğru) sorular, kolaydan zora (çok doğrudan az doğruya) sıralı. Çıktı train.json biçiminde, her soruya pass_rate eklenir.
-Kullanım: python -m training.5_pass_rate_filter [results/<koşu>.jsonl] → data/bird/train/dapo_pass_rate_filtered.json"""
+doğru) sorular, kolaydan zora (çok doğrudan az doğruya) sıralı. Her satır train.json'daki bir soru, pass_rate eklenmiş.
+Kullanım: python -m training.5_pass_rate_filter [results/<koşu>.jsonl] → data/bird/train/dapo_pass_rate_filtered.jsonl.gz"""
 
 import argparse
+import gzip
 import json
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import config
 
 RESULT_PATH = config.PROJECT_DIR / "results" / "pass_rate_sft_08b.jsonl"
 QUESTIONS_PATH = config.BIRD_TRAIN_DIR / "dapo.json"
-OUT_PATH = config.BIRD_TRAIN_DIR / "dapo_pass_rate_filtered.json"
+OUT_PATH = config.BIRD_TRAIN_DIR / "dapo_pass_rate_filtered.jsonl.gz"
 
 
 def read_result(path):
@@ -55,7 +56,9 @@ def main():
     rollouts, rows = read_result(args.result)
     questions = json.loads(QUESTIONS_PATH.read_text())
     kept = learnable_questions(questions, rows, rollouts)
-    OUT_PATH.write_text(json.dumps(kept, indent=4, ensure_ascii=False) + "\n")
+    with gzip.open(OUT_PATH, "wt") as file:
+        for question in kept:
+            file.write(json.dumps(question, ensure_ascii=False) + "\n")
 
     print(f"{len(rows)} soru ölçüldü, {rollouts} rollout; 1–{rollouts - 1} doğru olan {len(kept)} soru kaldı")
     for correct in range(rollouts - 1, 0, -1):
