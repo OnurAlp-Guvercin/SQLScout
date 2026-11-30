@@ -40,8 +40,8 @@ PROMPT_CONCURRENCY = 8  # aynı anda okunan (prefill) prompt; 16 uzun prompt Met
 SERVER_START_SECONDS = 300
 MAX_RESTARTS = 50  # sunucu düşünce (ör. Metal "Resource limit exceeded") yeniden açılır ve koşu kaldığı yerden sürer
 LLM_TIMEOUT_SECONDS = 900  # bir model isteği; WORKERS istek sırada beklerken uzun bağlamlı olan 300 sn'yi aşabiliyor
-MAX_PROMPT_TOKENS = 12288  # DAPO'nun (training/dapo.ipynb) sınırı; daha uzun bağlamlar (works_cycles 34.5K) belleği de dolduruyor
-MAX_DATABASE_MB = 500  # DAPO'nun Colab paketine giren veritabanları (training/dapo.ipynb, 0. adım)
+MAX_PROMPT_TOKENS = 12288  # RLVR'ın (training/rlvr.ipynb) sınırı; daha uzun bağlamlar (works_cycles 34.5K) belleği de dolduruyor
+MAX_DATABASE_MB = 500  # RLVR'ın Colab paketine (dapo_data.tar.gz) giren veritabanları
 AGENT_MODEL_ERROR = "the agent model gave an error"  # harness/agent.py'nin stop_reason'ı
 
 write_experience = agent.write_experience

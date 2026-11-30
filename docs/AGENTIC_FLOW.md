@@ -50,6 +50,7 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 | SFT | Modeli doğru örnekleri taklit ettirerek eğitmek |
 | On-policy distillation | Agent model'in kendi denemelerini daha büyük bir modelin düzeltmesiyle eğitmek |
 | RL | Modeli denemelerinin sonucuna göre reward ve ceza vererek eğitmek |
+| RLVR | Reward'u kuralla doğrulanabilen RL; bizde submit edilen SQL'in sonucu gold'unkiyle aynıysa 1, değilse 0. Yöntem DAPO ya da Dr. GRPO (`training/rlvr.ipynb`) |
 | Guardrail | Harness'ın agent'ı koruyan kuralları: okunamayan çağrı reddedilir, aynı çağrı tekrar çalıştırılmaz, uzun sonuç kırpılır |
 | Temperature | Modelin cevabındaki rastgelelik: 0'da hep en olası cevap, büyüdükçe daha çeşitli |
 | EXPLAIN | Veritabanının sorguyu çalıştırmadan planını göstermesi. SQLite'ta sözdizimi ve eksik tablo/sütun hatalarını da çalıştırmadan yakalar |

@@ -48,7 +48,7 @@ llm/          talking to the models: client.py, prompts.py
 experiments/  measurement: evaluate.py, baseline.py, report.py
 training/     data preparation for training: 1_clean_bird.py, 2_rejection_sampling.py (SFT data),
               3_filter_dapo_data.py, 4_pass_rate.py, 5_pass_rate_filter.py (DAPO data); SFT: sft.ipynb (Colab, Unsloth);
-              DAPO: dapo.ipynb (Colab, TRL + vLLM)
+              RLVR: rlvr.ipynb (Colab, TRL + vLLM; DAPO or Dr. GRPO)
 tests/        no API needed, a small test database
 ```
 
@@ -69,7 +69,7 @@ Every part of the flow is always on; the ablation flag is `--no-memory` (no simi
 ## Status
 
 - ✅ All 8 steps of the flow, on BIRD.
-- ⏭ **Next:** training the agent with the experience log. First SFT: `training/sft.ipynb` trains the agent model with LoRA on Colab (Unsloth needs an NVIDIA GPU), only on the assistant's tool calls of Nemotron's correct, accepted conversations (`training/2_rejection_sampling.py`: every conversation with more than 2 tool calls, plus enough 2-call ones to make up 64% of the data). Then DAPO (RL): `training/dapo.ipynb` trains the SFT model on its own rollouts inside the harness on a single GPU, L4 or A100 (TRL's `GRPOTrainer` with vLLM, LoRA); the reward is 1 when the submitted SQL returns the gold result, the evaluation model is off during rollouts, and the questions are those the SFT model solved in 1–3 of 4 rollouts on the Mac (`training/4_pass_rate.py`, `training/5_pass_rate_filter.py`), easy to hard. Distillation later.
+- ⏭ **Next:** training the agent with the experience log. First SFT: `training/sft.ipynb` trains the agent model with LoRA on Colab (Unsloth needs an NVIDIA GPU), only on the assistant's tool calls of Nemotron's correct, accepted conversations (`training/2_rejection_sampling.py`: every conversation with more than 2 tool calls, plus enough 2-call ones to make up 64% of the data). Then RLVR (RL with a verifiable reward; DAPO or Dr. GRPO): `training/rlvr.ipynb` trains the SFT model on its own rollouts inside the harness on a single GPU, L4 or A100 (TRL's `GRPOTrainer` with vLLM, LoRA); the reward is 1 when the submitted SQL returns the gold result, the evaluation model is off during rollouts, and the questions are those the SFT model solved in 1–3 of 4 rollouts on the Mac (`training/4_pass_rate.py`, `training/5_pass_rate_filter.py`), easy to hard. Distillation later.
 - ⏸ **Later:** the paper's numbers with local models (Qwen3.5-4B as the agent model). Development runs use a local Qwen3.5-0.8B trained with SFT as the agent model (the DAPO model once DAPO is done) and Nemotron 3 Ultra on NVIDIA's API (build.nvidia.com, free tier) as the evaluation model.
 
 ## Running
