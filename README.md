@@ -46,7 +46,7 @@ harness/      the flow, no LLM: agent.py (loop), state.py (per-question state), 
               tools/ (one file per tool)
 llm/          talking to the models: client.py, prompts.py
 experiments/  measurement: evaluate.py, baseline.py, report.py
-training/     data preparation for training: 1_clean_bird.py, 2_filter_multi_tool.py (SFT data),
+training/     data preparation for training: 1_clean_bird.py, 2_rejection_sampling.py (SFT data),
               3_filter_dapo_data.py, 4_pass_rate.py, 5_pass_rate_filter.py (DAPO data); SFT: sft.ipynb (Colab, Unsloth);
               DAPO: dapo.ipynb (Colab, TRL + vLLM)
 tests/        no API needed, a small test database
@@ -69,8 +69,8 @@ Every part of the flow is always on; the ablation flag is `--no-memory` (no simi
 ## Status
 
 - ✅ All 8 steps of the flow, on BIRD.
-- ⏭ **Next:** training the agent with the experience log. First SFT: `training/sft.ipynb` trains the agent model with LoRA on Colab (Unsloth needs an NVIDIA GPU), only on the assistant's tool calls of Nemotron's correct, accepted conversations (`training/2_filter_multi_tool.py`: every conversation with more than 2 tool calls, plus enough 2-call ones to make up 64% of the data). Then DAPO (RL): `training/dapo.ipynb` trains the SFT model on its own rollouts inside the harness on a single A100 (TRL's `GRPOTrainer` with vLLM, LoRA); the reward is 1 when the submitted SQL returns the gold result, the evaluation model is off during rollouts, and only questions the SFT model solves in 1–7 of 8 rollouts are kept. Distillation later.
-- ⏸ **Later:** the paper's numbers with local models (Qwen3.5-4B as the agent model). Development runs use a local Qwen3.5-0.8B as the agent model and Nemotron 3 Ultra on NVIDIA's API (build.nvidia.com, free tier) as the evaluation model.
+- ⏭ **Next:** training the agent with the experience log. First SFT: `training/sft.ipynb` trains the agent model with LoRA on Colab (Unsloth needs an NVIDIA GPU), only on the assistant's tool calls of Nemotron's correct, accepted conversations (`training/2_rejection_sampling.py`: every conversation with more than 2 tool calls, plus enough 2-call ones to make up 64% of the data). Then DAPO (RL): `training/dapo.ipynb` trains the SFT model on its own rollouts inside the harness on a single A100 (TRL's `GRPOTrainer` with vLLM, LoRA); the reward is 1 when the submitted SQL returns the gold result, the evaluation model is off during rollouts, and only questions the SFT model solves in 1–7 of 8 rollouts are kept. Distillation later.
+- ⏸ **Later:** the paper's numbers with local models (Qwen3.5-4B as the agent model). Development runs use a local Qwen3.5-0.8B trained with SFT as the agent model (the DAPO model once DAPO is done) and Nemotron 3 Ultra on NVIDIA's API (build.nvidia.com, free tier) as the evaluation model.
 
 ## Running
 
@@ -88,11 +88,12 @@ uv pip install -r requirements.txt
 python -m training.1_clean_bird
 
 # Local models (the models/ folder is not in the repository)
-hf download Qwen/Qwen3.5-0.8B --local-dir models/Qwen3.5-0.8B
+hf download Qwen/Qwen3.5-0.8B --local-dir models/Qwen3.5-0.8B   # the base model; the agent model is its SFT version
+# models/Qwen3.5-0.8B-sft: the merged/ folder that training/sft.ipynb writes
 hf download Qwen/Qwen3-Embedding-0.6B --local-dir models/Qwen3-Embedding-0.6B
 
 # Local model server for the agent model (in a separate terminal); the API models use NVIDIA_API_KEY from .env
-mlx_lm.server --model models/Qwen3.5-0.8B --port 8080 --chat-template-args '{"enable_thinking":false}'
+mlx_lm.server --model models/Qwen3.5-0.8B-sft --port 8080 --chat-template-args '{"enable_thinking":false}'
 
 # A single question: prints every step of the agent
 python run.py --db data/bird/dev/dev_databases/california_schools/california_schools.sqlite "How many schools are in Alameda county?"

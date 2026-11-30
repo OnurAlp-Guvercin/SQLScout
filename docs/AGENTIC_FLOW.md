@@ -27,7 +27,7 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 | Terim | Anlamı |
 |---|---|
 | Agent | Tool çağırarak soruyu çözen döngü |
-| Agent model | Agent döngüsündeki yerel model (şu an `Qwen3.5-0.8B`); experience log'la eğitilecek model |
+| Agent model | Agent döngüsündeki yerel model (şu an SFT'li `Qwen3.5-0.8B`, DAPO'dan sonra DAPO'lu hâli); experience log'la eğitilen model |
 | Evaluation model | Final check'te submit edilen cevabı değerlendiren, API'deki büyük model (şu an `Nemotron 3 Ultra`) |
 | Small model, large model | Yalnızca boyutu anlatır (ör. 0.8B, 550B); rol değildir |
 | Tool call | Agent'ın bir turda yaptığı tek istek (ör. `execute_sql`) |
@@ -57,7 +57,7 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 
 ## Bileşenler
 
-- **Agent model:** Her adımda hangi tool'u çağıracağına karar verir. Yerel `mlx_lm.server`'daki `Qwen3.5-0.8B`; hedef `Qwen3.5-4B`. Şimdilik eğitilmemiş hâliyle kullanılır; ileride experience log'la harness'ın içinde eğitilir.
+- **Agent model:** Her adımda hangi tool'u çağıracağına karar verir. Yerel `mlx_lm.server`'daki `Qwen3.5-0.8B`; hedef `Qwen3.5-4B`. Şu an SFT'li hâli kullanılır (`models/Qwen3.5-0.8B-sft`); DAPO'dan sonra DAPO'lu hâli kullanılacak.
 - **Harness (düz Python, LLM yok):** Tool'ları çalıştırır, kontrolleri ve final check'i yapar, agent'ı durdurur. Guardrail'leri de o uygular.
 - **Veritabanı (SQLite, salt okunur):** `execute_sql`. Doğru SQL agent'ın bağlamına hiç girmez, yalnızca puanlamada kullanılır.
 - **Evaluation model:** Submit edilen her cevabı değerlendirir (adım 7). NVIDIA API'sindeki `Nemotron 3 Ultra` (550B, 55B aktif); train sorularında agent model olarak koşup eğitim verisini de o üretti. Hedef yerel `Qwen3.6-27B` (4-bit).

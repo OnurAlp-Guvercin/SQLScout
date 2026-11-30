@@ -1,7 +1,7 @@
-"""SFT verisi: experience log'dan evaluation model'in agent olarak koştuğu doğru (correct) ve kabul edilmiş (label = ok)
+"""SFT verisi (rejection sampling): experience log'dan evaluation model'in agent olarak koştuğu doğru (correct) ve kabul edilmiş (label = ok)
 train konuşmalarını seçer. Uzun konuşmaların (2'den çok tool call) hepsi alınır; kısalar, son veride uzunlar LONG_SHARE
 olacak kadar rastgele seçilir. Çıktıyı training/sft.ipynb okur.
-Kullanım: python -m training.2_filter_multi_tool → experience/conversations_filtered_sft.jsonl.gz"""
+Kullanım: python -m training.2_rejection_sampling → experience/conversations_filtered_sft.jsonl.gz"""
 
 import gzip
 import json

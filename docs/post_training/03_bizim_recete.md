@@ -20,7 +20,7 @@ Literatürden çıkan ve bu kısıtlara uyan sıra aşağıda. Terimler [00_teri
   3. Agent model'i bu konuşmalarla LoRA kullanarak birkaç epoch eğit.
 - **Nasıl seçilir:**
   - Önce farklı soru sayısını artır. Text-to-SQL çalışmaları ~1 bin soruyla başlıyor; birkaç bin yeterli.
-  - Uzun (2'den çok tool call) ve hata yapıp düzelen konuşmaların hepsini tut; kısaları son verinin %64'ü olacak kadar al (NaturalThoughts; `training/2_filter_multi_tool.py`).
+  - Uzun (2'den çok tool call) ve hata yapıp düzelen konuşmaların hepsini tut; kısaları son verinin %64'ü olacak kadar al (NaturalThoughts; `training/2_rejection_sampling.py`).
 - **Kayıp:** Tool sonuçları (observation'lar) kayba girmez. `mlx_lm.lora --mask-prompt` yalnızca son assistant mesajını kayba sokuyor. Bu yüzden her assistant turu ayrı bir örnek olmalı.
 - **Neden:** Küçük model RL'e biçimi bilerek başlamalı. Literatürde küçük modelde önce SFT, sonra RL, yalnızca RL'den açıkça iyi.
 
