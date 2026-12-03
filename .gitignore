@@ -11,6 +11,10 @@ models/
 experience/
 results/*.log
 
+# UHeM işlerinin çıktısı (jupyter.log sunucunun token'ını içerir)
+jupyter.log
+rlvr_*.log
+
 # Python
 .venv/
 __pycache__/
