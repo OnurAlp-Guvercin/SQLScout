@@ -2,6 +2,7 @@
 # UHeM'de rlvr.ipynb'yi baştan sona çalıştırır (notebook'un kaydedilmiş hâli; ayarlar 2. adımındaki hücrede).
 # Süre dolarsa aynı komutla yeniden verilir, eğitim son checkpoint'ten sürer.
 # Kullanım (~/SQLScout içinden): sbatch training/uhem_train.sh
+# SFT'siz modelden: sbatch --export=ALL,START_MODEL=qwen training/uhem_train.sh
 #SBATCH -J rlvr
 #SBATCH -A aa0004
 #SBATCH -p h200q
