@@ -3,6 +3,7 @@
 # Süre dolarsa aynı komutla yeniden verilir, eğitim son checkpoint'ten sürer.
 # Kullanım (~/SQLScout içinden): sbatch training/uhem_train.sh
 # SFT'siz modelden: sbatch --export=ALL,START_MODEL=qwen training/uhem_train.sh
+# İkinci tur (checkpoint-140'tan, yeni sorularla 1 epoch): sbatch --export=ALL,START_MODEL=rlvr140 training/uhem_train.sh
 #SBATCH -J rlvr
 #SBATCH -A aa0004
 #SBATCH -p h200q
