@@ -2,8 +2,9 @@
 ile ROLLOUTS (4) kez çözmeye çalışır; kaçının doğru olduğu (cevabın sonucu gold'unkiyle aynı mı) results/<ad>.jsonl'a yazılır.
 Final check'te evaluation model'e gidilmez, hatasız çalışan her cevap onaylanmış sayılır; harness'ın dosyaları değişmez.
 Model sunucusunu script kendisi açar ve kapatır; sorular paralel çalışır, sunucu aynı anda gelen istekleri tek batch'te üretir.
-Kullanım: python -m training.4_pass_rate [--name <ad>] [--limit n] → results/<ad>.jsonl (aynı adla kaldığı yerden sürer);
-denemelerin konuşmaları experience/<ad>.jsonl'a"""
+Kullanım: python -m training.4_pass_rate [--name <ad>] [--limit n] [--model <klasör>] [--unsolved-in results/<koşu>.jsonl]
+→ results/<ad>.jsonl (aynı adla kaldığı yerden sürer); denemelerin konuşmaları experience/<ad>.jsonl'a.
+--model başka bir agent model'i ölçer; --unsolved-in yalnızca o koşuda hiç çözülemeyen (0 doğru) soruları alır."""
 
 import argparse
 import importlib
@@ -16,6 +17,7 @@ import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
 from tqdm import tqdm
 from transformers import AutoTokenizer
@@ -67,9 +69,9 @@ def write_pending_experience():
             write_experience(*record)
 
 
-def use_rollout_settings():
+def use_rollout_settings(model=MODEL):
     """Bu koşuya özgü ayarlar, yalnızca bu süreçte. Memory kapalı: rollout'lar ne benzer soru görür ne memory'ye yazılır."""
-    config.AGENT_MODEL = MODEL
+    config.AGENT_MODEL = model
     config.AGENT_MODEL_URL = f"http://127.0.0.1:{PORT}/v1"
     config.EVALUATION_MODEL = "none"  # experience log ve sonuç dosyası final check'te evaluation model olmadığını yazar
     config.MEMORY = False
@@ -81,13 +83,26 @@ def use_rollout_settings():
     agent.write_experience = keep_experience
 
 
-def load_questions(limit):
-    """dapo.json'un DAPO'da kullanılabilecek soruları, veritabanı yollarıyla; seed'le karışık sırada (erken duran koşu da
-    bütün veritabanlarından)."""
+def unsolved_ids(path):
+    """Bir pass rate sonucunda hiçbir denemesi doğru olmayan soruların question_id'leri."""
+    ids = set()
+    for line in path.read_text().splitlines()[1:]:  # ilk satır koşunun başlığı
+        row = json.loads(line)
+        if row["correct"] == 0:
+            ids.add(row["question_id"])
+    return ids
+
+
+def load_questions(limit, unsolved_in=None):
+    """grpo.json'un DAPO'da kullanılabilecek soruları, veritabanı yollarıyla; seed'le karışık sırada (erken duran koşu da
+    bütün veritabanlarından). unsolved_in verilirse yalnızca o sonuçta hiç çözülemeyenler."""
     questions = json.loads(filter_dapo_data.OUT_PATH.read_text())
+    if unsolved_in:
+        ids = unsolved_ids(unsolved_in)
+        questions = [question for question in questions if question["question_id"] in ids]
     random.Random(evaluate.SAMPLE_SEED).shuffle(questions)
     questions = evaluate.sample(questions, limit)
-    tokenizer = AutoTokenizer.from_pretrained(config.PROJECT_DIR / MODEL)
+    tokenizer = AutoTokenizer.from_pretrained(config.PROJECT_DIR / config.AGENT_MODEL)
     sizes = {}
     usable = []
     for question in tqdm(questions, desc="bağlam uzunlukları", unit="soru"):
@@ -122,8 +137,8 @@ def prepare_databases(questions):
 
 
 def start_server(log_path):
-    """mlx_lm.server'ı SFT'li modelle açar ve cevap verene kadar bekler; çıktısı log_path'e gider."""
-    command = [sys.executable, "-m", "mlx_lm.server", "--model", MODEL, "--port", str(PORT),
+    """mlx_lm.server'ı agent model'le açar ve cevap verene kadar bekler; çıktısı log_path'e gider."""
+    command = [sys.executable, "-m", "mlx_lm.server", "--model", config.AGENT_MODEL, "--port", str(PORT),
                "--chat-template-args", '{"enable_thinking":false}', "--decode-concurrency", str(WORKERS),
                "--prompt-concurrency", str(PROMPT_CONCURRENCY), "--prompt-cache-size", str(PROMPT_CACHE_SIZE)]
     server = subprocess.Popen(command, stdout=open(log_path, "a"), stderr=subprocess.STDOUT, cwd=config.PROJECT_DIR)
@@ -216,17 +231,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", help="verilmezse pass_rate ve başlama zamanı; aynı adla koşu kaldığı yerden sürer")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--model", default=MODEL, help="ölçülen agent model'in klasörü")
+    parser.add_argument("--unsolved-in", type=Path, help="yalnızca bu pass rate sonucunda 0 doğru olan sorular")
     args = parser.parse_args()
     args.name = args.name or f"pass_rate_{time.strftime('%Y%m%d_%H%M%S')}"
     args.split = "train"
-    use_rollout_settings()
+    use_rollout_settings(args.model)
 
-    questions = load_questions(args.limit)
+    questions = load_questions(args.limit, args.unsolved_in)
     out_path = config.RESULTS_DIR / f"{args.name}.jsonl"
     header = evaluate.experiment_header(args, len(questions))
-    for name in ("MODEL", "ROLLOUTS", "TEMPERATURE", "TOP_P", "LLM_TIMEOUT_SECONDS", "MAX_PROMPT_TOKENS",
+    for name in ("ROLLOUTS", "TEMPERATURE", "TOP_P", "LLM_TIMEOUT_SECONDS", "MAX_PROMPT_TOKENS",
                  "MAX_DATABASE_MB"):
         header["config"][f"training.pass_rate.{name}"] = globals()[name]
+    header["config"]["training.pass_rate.MODEL"] = args.model
+    if args.unsolved_in:
+        header["config"]["training.pass_rate.UNSOLVED_IN"] = args.unsolved_in.name
     header.update({"system": "pass_rate", "questions": filter_dapo_data.OUT_PATH.name, "workers": WORKERS})
     # Denemeler kendi experience log'una: Nemotron'un ve diğer koşuların kayıtlarına (experience/log.jsonl) karışmaz.
     # Başlığın config'inden sonra değişir; böylece aynı adla sürdürülen koşu ayar değişikliği sayılmaz.

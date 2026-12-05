@@ -46,6 +46,13 @@ def test_questions_used_in_sft_are_left_out(tmp_path):
     assert kept == [{"question_id": 0}, {"question_id": 2}, {"question_id": 4}]
 
 
+def test_unsolved_questions_are_the_ones_with_no_correct_rollout(tmp_path):
+    path = tmp_path / "result.jsonl"
+    rows = [{"config": {}}] + [{"question_id": 10 + correct, "correct": correct} for correct in (0, 1, 4)]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert pass_rate.unsolved_ids(path) == {10}
+
+
 def test_rollouts_sample_at_temperature_one(rollout_settings):
     body = client.request_body([{"role": "user", "content": "hi"}], None, None, config.AGENT_MODEL)
     assert (body["temperature"], body["top_p"]) == (1.0, 1.0)

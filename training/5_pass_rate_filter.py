@@ -1,6 +1,7 @@
 """DAPO verisi: pass rate filtresi. training/4_pass_rate.py'nin sonucundan SFT'li modelin bazen çözdüğü (N rollout'un 1..N-1'i
 doğru) sorular, kolaydan zora (çok doğrudan az doğruya) sıralı. Her satır train.json'daki bir soru, pass_rate eklenmiş.
-Kullanım: python -m training.5_pass_rate_filter [results/<koşu>.jsonl] → data/bird/train/dapo_pass_rate_filtered.jsonl.gz"""
+Kullanım: python -m training.5_pass_rate_filter [results/<koşu>.jsonl] [--out <dosya>]
+→ data/bird/train/grpo_pass_rate_filtered.jsonl.gz"""
 
 import argparse
 import gzip
@@ -10,8 +11,8 @@ from pathlib import Path
 import config
 
 RESULT_PATH = config.PROJECT_DIR / "results" / "pass_rate_sft_08b.jsonl"
-QUESTIONS_PATH = config.BIRD_TRAIN_DIR / "dapo.json"
-OUT_PATH = config.BIRD_TRAIN_DIR / "dapo_pass_rate_filtered.jsonl.gz"
+QUESTIONS_PATH = config.BIRD_TRAIN_DIR / "grpo.json"
+OUT_PATH = config.BIRD_TRAIN_DIR / "grpo_pass_rate_filtered.jsonl.gz"
 
 
 def read_result(path):
@@ -26,7 +27,7 @@ def read_result(path):
 
 
 def learnable_questions(questions, rows, rollouts):
-    """1..rollouts-1 kez çözülen sorular, kolaydan zora; eşitlikte dapo.json'daki sıra."""
+    """1..rollouts-1 kez çözülen sorular, kolaydan zora; eşitlikte grpo.json'daki sıra."""
     correct_by_id = {}
     for row in rows:
         correct_by_id[row["question_id"]] = row["correct"]
@@ -49,14 +50,15 @@ def learnable_questions(questions, rows, rollouts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("result", nargs="?", type=Path, default=RESULT_PATH)
+    parser.add_argument("--out", type=Path, default=OUT_PATH)
     args = parser.parse_args()
-    if OUT_PATH.exists():
-        raise SystemExit(f"{OUT_PATH} zaten var; üzerine yazılmaz. Önce başka bir yere taşı.")
+    if args.out.exists():
+        raise SystemExit(f"{args.out} zaten var; üzerine yazılmaz. Önce başka bir yere taşı.")
 
     rollouts, rows = read_result(args.result)
     questions = json.loads(QUESTIONS_PATH.read_text())
     kept = learnable_questions(questions, rows, rollouts)
-    with gzip.open(OUT_PATH, "wt") as file:
+    with gzip.open(args.out, "wt") as file:
         for question in kept:
             file.write(json.dumps(question, ensure_ascii=False) + "\n")
 
@@ -64,7 +66,7 @@ def main():
     for correct in range(rollouts - 1, 0, -1):
         count = sum(1 for question in kept if question["pass_rate"] == correct / rollouts)
         print(f"  {correct}/{rollouts} doğru: {count:5d} soru")
-    print(f"Yazıldı: {OUT_PATH}")
+    print(f"Yazıldı: {args.out}")
 
 
 if __name__ == "__main__":
