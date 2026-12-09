@@ -1,0 +1,28 @@
+# Gizli değerler (API anahtarı)
+.env
+
+# Büyük veri setleri ve hazırlanmış dosyalar (BIRD ~33 GB); README'de nasıl indirileceği yazıyor
+data/
+
+# Yerel model dosyaları (agent model, embedding modeli; ~2.7 GB); README'de nasıl indirileceği yazıyor
+models/
+
+# Çalışma sırasında biriken kayıtlar (experience log) ve koşuların terminal çıktısı
+experience/
+results/*.log
+
+# UHeM işlerinin çıktısı (jupyter.log sunucunun token'ını içerir)
+jupyter.log
+rlvr_*.log
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Diyagramın ara çıktısı
+docs/diyagram/flow.html
+docs/diyagram/flow_en.html
+
+# macOS
+.DS_Store
