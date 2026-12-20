@@ -1,6 +1,6 @@
-"""DAPO'nun soru havuzu: temizlenmiş train'den SFT'de kullanılmayan sorular. SFT'nin soruları training/2_rejection_sampling.py'nin
-çıktısındadır. Çıktı train.json'la aynı biçimdedir; training/4_pass_rate.py okur.
-Kullanım: python -m training.3_filter_dapo_data → data/bird/train/grpo.json"""
+"""GRPO'nun soru havuzu: temizlenmiş train'den SFT'de kullanılmayan sorular. SFT'nin soruları training/2_rejection_sampling.py'nin
+çıktısındadır. Çıktı jsonl: her satır train.json'daki bir soru; training/4_pass_rate.py ve 5_pass_rate_filter.py okur.
+Kullanım: python -m training.3_filter_grpo_data → data/bird/train/grpo.jsonl"""
 
 import gzip
 import importlib
@@ -10,7 +10,7 @@ import config
 
 rejection_sampling = importlib.import_module("training.2_rejection_sampling")  # adı rakamla başlıyor, import satırı olmaz
 
-OUT_PATH = config.BIRD_TRAIN_DIR / "grpo.json"
+OUT_PATH = config.BIRD_TRAIN_DIR / "grpo.jsonl"
 
 
 def sft_question_ids(path):
@@ -35,7 +35,9 @@ def main():
     questions = json.loads((config.BIRD_TRAIN_DIR / "train.json").read_text())
     used_ids = sft_question_ids(rejection_sampling.OUT_PATH)
     kept = unused_questions(questions, used_ids)
-    OUT_PATH.write_text(json.dumps(kept, indent=4, ensure_ascii=False))
+    with open(OUT_PATH, "w") as file:
+        for question in kept:
+            file.write(json.dumps(question, ensure_ascii=False) + "\n")
     print(f"Train: {len(questions)} soru; SFT'de kullanılan {len(questions) - len(kept)}, kalan {len(kept)}")
     print(f"Yazıldı: {OUT_PATH}")
 

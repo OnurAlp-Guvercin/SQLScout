@@ -27,7 +27,7 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 | Terim | Anlamı |
 |---|---|
 | Agent | Tool çağırarak soruyu çözen döngü |
-| Agent model | Agent döngüsündeki yerel model (şu an SFT'li `Qwen3.5-0.8B`, DAPO'dan sonra DAPO'lu hâli); experience log'la eğitilen model |
+| Agent model | Agent döngüsündeki yerel model (şu an SFT, sonra iki tur Dr. GRPO ile eğitilmiş `Qwen3.5-0.8B`); experience log'la eğitilen model |
 | Evaluation model | Final check'te submit edilen cevabı değerlendiren, API'deki büyük model (şu an `Nemotron 3 Ultra`) |
 | Small model, large model | Yalnızca boyutu anlatır (ör. 0.8B, 550B); rol değildir |
 | Tool call | Agent'ın bir turda yaptığı tek istek (ör. `execute_sql`) |
@@ -44,8 +44,8 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 | Fallback answer | Hiçbir cevap kabul edilmediğinde dönen cevap: agent'ın submit ettiği ve hatasız çalışan son SQL; `fallback` etiketi taşır, güveni düşüktür |
 | Label | Dönen cevabın etiketi: `ok` (kabul edildi), `fallback` (kabul edilmedi ama submit edilmiş ve hatasız çalışan bir SQL var; düşük güven), `no_answer` (böyle bir SQL yok; SQL yerine hata mesajı döner) |
 | Base | Karşılaştırma için tool'suz tek SQL: model adım 1'in bağlamını görür ve tek seferde bir SQL yazar (`experiments/baseline.py`) |
-| Memory | Sistemin daha önce doğru çözdüğü soruların (soru, evidence, SQL) embedding'leriyle tutulduğu küçük veritabanı (`experience/memory.sqlite`); yeni bir soruya en benzer 3'ü adım 1'in bağlamına eklenir |
-| Experience log | Her sorunun agent konuşmasının tamamının, cevabın ve cevap doğru mu bilgisinin kaydı; agent model'in eğitim verisi buradan çıkar |
+| Memory | Sistemin daha önce doğru çözdüğü soruların (soru, evidence, SQL) embedding'leriyle tutulduğu küçük veritabanı (`experience/memory/memory.sqlite`); yeni bir soruya en benzer 3'ü adım 1'in bağlamına eklenir |
+| Experience log | Her sorunun agent konuşmasının tamamının, cevabın ve cevap doğru mu bilgisinin kaydı; koşunun sonuç dosyasında durur. Agent model'in eğitim verisi buradan çıkar |
 | Split | Verinin bölümü: train (eğitim) ya da dev (değerlendirme). Eğitime yalnızca train girer |
 | SFT | Modeli doğru örnekleri taklit ettirerek eğitmek |
 | On-policy distillation | Agent model'in kendi denemelerini daha büyük bir modelin düzeltmesiyle eğitmek |
@@ -58,7 +58,7 @@ Ok renkleri: **siyah** tool call, **mavi** agent'a dönen observation, **mor** k
 
 ## Bileşenler
 
-- **Agent model:** Her adımda hangi tool'u çağıracağına karar verir. Yerel `mlx_lm.server`'daki `Qwen3.5-0.8B`; hedef `Qwen3.5-4B`. Şu an SFT'li hâli kullanılır (`models/Qwen3.5-0.8B-sft/merged`); DAPO'dan sonra DAPO'lu hâli kullanılacak.
+- **Agent model:** Her adımda hangi tool'u çağıracağına karar verir. Yerel `mlx_lm.server`'daki `Qwen3.5-0.8B`; hedef `Qwen3.5-4B`. Şu an SFT, sonra iki tur Dr. GRPO ile eğitilmiş hâli kullanılır (`models/Qwen3.5-0.8B-sft-drgrpo-step140-round2-step64/merged`).
 - **Harness (düz Python, LLM yok):** Tool'ları çalıştırır, kontrolleri ve final check'i yapar, agent'ı durdurur. Guardrail'leri de o uygular.
 - **Veritabanı (SQLite, salt okunur):** `execute_sql`. Doğru SQL agent'ın bağlamına hiç girmez, yalnızca puanlamada kullanılır.
 - **Evaluation model:** Submit edilen her cevabı değerlendirir (adım 7). NVIDIA API'sindeki `Nemotron 3 Ultra` (550B, 55B aktif); train sorularında agent model olarak koşup eğitim verisini de o üretti. Hedef yerel `Qwen3.6-27B` (4-bit).
@@ -135,7 +135,7 @@ Sorgu veritabanında salt okunur çalıştırılır: keşif ve deneme sorguları
 
 Agent cevap olarak seçtiği SQL'i `submit(sql="SELECT ...")` ile gönderir; arada attığı sorgular cevabı etkilemez. Cevap dönmeden önce iki kapıdan geçer:
 - **Salt okuma mı, tablolar ve sütunlar var mı, hatasız çalışıyor mu?** (adım 5–6; agent bu SQL'i daha önce çalıştırdıysa sonuç cache'ten gelir). Hata veren cevap geçmez. Boş sonuç geçer.
-- **Evaluation model cevabı doğru buluyor mu?** Çalışan bir SQL yanlış da olabilir. Evaluation model ayrı ve temiz bir context'te kendi system prompt'unu, adım 1'in bağlamını (şema, evidence, soru; memory örnekleri olmadan), SQL'i ve sonucunu (agent'a yönelik `search_values` notu olmadan) görür; iki şeye bakar: önce sütunlar (soru neyi istiyor, sonuçtaki her sütun istenmiş mi; yalnızca cevabı tanımlamak ya da kontrol etmek için eklenmiş bir id, ad ya da sayı cevabı yanlış yapar), sonra satırlar (tablolar, join'ler, koşullar, değerler). Soruyu ve evidence'ı harfiyen okur: onların söylemediği bir şeyi ekleyen sorgu (aynı fikir için başka bir sütun, `COUNT(...)` yerine `COUNT(DISTINCT ...)`, farklı bir payda, fazladan gruplama ya da yuvarlama) daha mantıklı görünse bile yanlıştır; BIRD'ün doğru cevapları soruyu harfiyen okur. Cevabı bir JSON object'idir, önce gerekçe sonra karar: `{"reason": "columns: the question asks only for the id, the result also has name; rows: ...", "correct": false}`. Gerekçe karardan önce yazılır: model kararını vermeden önce düşünmüş olur. Okunamayan cevap onay sayılmaz. Yanlış bulunan cevabın gerekçesi agent'a not olarak döner ("cevap yanlış bulundu: <gerekçe>; düzelt") ve bu final check hakkından düşer. Evaluation model'in API'sine birkaç denemeye rağmen ulaşılamazsa agent'ın cevabı kaybolmasın diye kabul edilir; kontrolün yapılamadığı sonuç kaydına yazılır (`evaluation_error`). API key yoksa (`.env`'de `NVIDIA_API_KEY`) evaluation model'e hiç gidilmez: hatasız çalışan cevap kabul edilir ve bu da `evaluation_error`'a yazılır; böylece proje key'siz de çalışır.
+- **Evaluation model cevabı doğru buluyor mu?** Çalışan bir SQL yanlış da olabilir. Evaluation model ayrı ve temiz bir context'te kendi system prompt'unu, adım 1'in bağlamını (şema, evidence, soru; memory örnekleri olmadan), SQL'i ve sonucunu (agent'a yönelik `search_values` notu olmadan) görür; iki şeye bakar: önce sütunlar (soru neyi istiyor, sonuçtaki her sütun istenmiş mi; yalnızca cevabı tanımlamak ya da kontrol etmek için eklenmiş bir id, ad ya da sayı cevabı yanlış yapar), sonra satırlar (tablolar, join'ler, koşullar, değerler). Soruyu ve evidence'ı harfiyen okur: onların söylemediği bir şeyi ekleyen sorgu (aynı fikir için başka bir sütun, `COUNT(...)` yerine `COUNT(DISTINCT ...)`, farklı bir payda, fazladan gruplama ya da yuvarlama) daha mantıklı görünse bile yanlıştır; BIRD'ün doğru cevapları soruyu harfiyen okur. Cevabı bir JSON object'idir, önce gerekçe sonra karar: `{"reason": "columns: the question asks only for the id, the result also has name; rows: ...", "correct": false}`. Gerekçe karardan önce yazılır: model kararını vermeden önce düşünmüş olur. Okunamayan cevap onay sayılmaz. Yanlış bulunan cevabın gerekçesi agent'a not olarak döner ("cevap yanlış bulundu: <gerekçe>; düzelt") ve bu final check hakkından düşer. Evaluation model'in API'sine birkaç denemeye rağmen ulaşılamazsa agent'ın cevabı kaybolmasın diye kabul edilir; kontrolün yapılamadığı sonuç kaydına yazılır (`evaluation_error`). Evaluation model `config.py`'de kapatılmışsa (`EVALUATION = False`) ya da API key yoksa (`.env`'de `NVIDIA_API_KEY`) evaluation model'e hiç gidilmez: hatasız çalışan cevap kabul edilir ve bu da `evaluation_error`'a yazılır; böylece proje key'siz de çalışır.
 
 Geçti → **cevap döner ✔** (label `ok`). Geçmedi → nedeni not olarak döner → 2. İkinci kez geçmezse agent durur → 8.
 
@@ -158,9 +158,9 @@ Agent şu durumlarda cevap kabul edilmeden durur: final check 2 kez geçmedi, ay
 
 ### Soru bittikten sonra
 
-**Experience log:** Her soru bitince, nereden çalıştırılırsa çalıştırılsın (`run.py`, `experiments.evaluate` ya da kullanımdaki bir uygulama), bir satır yazılır: agent'ın gördüğü konuşmanın tamamı, model adları, cevap ve label. Değerlendirmede cevabın doğru olup olmadığı da yazılır (`split = dev`); kullanımda doğru SQL olmadığı için bu alan boş kalır (`split = use`), orada eğitim sinyali label'dır. Kayıtlar birikir, hiç silinmez. Cevabı olan her soru memory'ye de yazılır; sonraki sorular onu örnek olarak görebilir (adım 1).
+**Experience log:** Her soru bitince bir satır yazılır: agent'ın gördüğü konuşmanın tamamı, cevap ve label. `experiments.evaluate`'te bu satır koşunun sonuç dosyasındadır; cevabın doğru olup olmadığı ve koşunun ayarları (modeller dahil) da oradadır. `run.py` kendi log'unu `experience/experience/`'a yazar; orada doğru SQL olmadığı için doğruluk boş kalır (`split = use`), eğitim sinyali label'dır. Cevabı olan her soru memory'ye de yazılır; sonraki sorular onu örnek olarak görebilir (adım 1).
 
-**Agent eğitimi (ileride):** Agent model, kullanılacağı harness'ın içinde, experience log'daki kayıtlarla eğitilir. Yöntem henüz seçilmedi: SFT (doğru çıkan çözümler, ör. büyük bir modelin agent model olarak koştuğu kayıtlar), distillation (on-policy, off-policy ya da self-distillation) ya da RL (reward: cevabın doğruluğu); bunlardan biri ya da birleşimi olabilir. Eğitime yalnızca train split'inin kayıtları girer.
+**Agent eğitimi:** Agent model, kullanılacağı harness'ın içinde ve yalnızca train sorularıyla eğitildi: önce SFT (Nemotron'un agent olarak doğru çözdüğü train konuşmaları, `training/2_rejection_sampling.py`), sonra RLVR (iki tur Dr. GRPO; modelin kendi rollout'ları, reward cevabın gold'la aynı sonucu vermesi; `training/rlvr.ipynb`). Distillation henüz açık. Eğitime yalnızca train split'inin kayıtları girer.
 
 ## Tasarım kararları
 
@@ -179,7 +179,7 @@ Agent şu durumlarda cevap kabul edilmeden durur: final check 2 kez geçmedi, ay
 
 ## Uygulama sırası
 
-Akışın 8 adımı BIRD üzerinde tamam. Sıradaki aşamalar [KOD_YAPISI.md](KOD_YAPISI.md) "Yazım sırası" bölümünde: agent eğitimi (yöntemi açık: SFT, distillation, RL ya da birleşimi), sonra makale rakamları için yerel modeller.
+Akışın 8 adımı BIRD üzerinde tamam. Sıradaki aşamalar [KOD_YAPISI.md](KOD_YAPISI.md) "Yazım sırası" bölümünde: agent eğitimi (SFT ve RLVR yapıldı; distillation açık), sonra makale rakamları için yerel modeller.
 
 ## Değerlendirme
 

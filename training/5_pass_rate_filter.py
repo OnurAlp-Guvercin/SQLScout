@@ -1,7 +1,7 @@
-"""DAPO verisi: pass rate filtresi. training/4_pass_rate.py'nin sonucundan SFT'li modelin bazen çözdüğü (N rollout'un 1..N-1'i
+"""GRPO verisi: pass rate filtresi. training/4_pass_rate.py'nin sonucundan SFT'li modelin bazen çözdüğü (N rollout'un 1..N-1'i
 doğru) sorular, kolaydan zora (çok doğrudan az doğruya) sıralı. Her satır train.json'daki bir soru, pass_rate eklenmiş.
-Kullanım: python -m training.5_pass_rate_filter [results/<koşu>.jsonl] [--out <dosya>]
-→ data/bird/train/grpo_pass_rate_filtered.jsonl.gz"""
+Kullanım: python -m training.5_pass_rate_filter [results/training/<koşu>.jsonl] [--out <dosya>]
+→ data/bird/train/grpo_pass_rate_filtered.jsonl.gz; dosya varsa üzerine yazılmaz, sonuna _2, _3... eklenir."""
 
 import argparse
 import gzip
@@ -10,8 +10,8 @@ from pathlib import Path
 
 import config
 
-RESULT_PATH = config.PROJECT_DIR / "results" / "pass_rate_sft.jsonl"
-QUESTIONS_PATH = config.BIRD_TRAIN_DIR / "grpo.json"
+RESULT_PATH = config.RESULTS_DIR / "training" / "pass_rate_sft.jsonl"
+QUESTIONS_PATH = config.BIRD_TRAIN_DIR / "grpo.jsonl"
 OUT_PATH = config.BIRD_TRAIN_DIR / "grpo_pass_rate_filtered.jsonl.gz"
 
 
@@ -27,7 +27,7 @@ def read_result(path):
 
 
 def learnable_questions(questions, rows, rollouts):
-    """1..rollouts-1 kez çözülen sorular, kolaydan zora; eşitlikte grpo.json'daki sıra."""
+    """1..rollouts-1 kez çözülen sorular, kolaydan zora; eşitlikte grpo.jsonl'daki sıra."""
     correct_by_id = {}
     for row in rows:
         correct_by_id[row["question_id"]] = row["correct"]
@@ -47,16 +47,28 @@ def learnable_questions(questions, rows, rollouts):
     return kept
 
 
+def free_path(path):
+    """path yoksa kendisi; varsa adının sonuna _2, _3... eklenmiş ilk boş dosya (veri dosyasının üzerine yazılmaz)."""
+    stem = path.name.removesuffix(".jsonl.gz")
+    number = 2
+    while path.exists():
+        path = path.with_name(f"{stem}_{number}.jsonl.gz")
+        number += 1
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("result", nargs="?", type=Path, default=RESULT_PATH)
     parser.add_argument("--out", type=Path, default=OUT_PATH)
     args = parser.parse_args()
-    if args.out.exists():
-        raise SystemExit(f"{args.out} zaten var; üzerine yazılmaz. Önce başka bir yere taşı.")
+    args.out = free_path(args.out)
 
     rollouts, rows = read_result(args.result)
-    questions = json.loads(QUESTIONS_PATH.read_text())
+    questions = []
+    with open(QUESTIONS_PATH) as file:
+        for line in file:
+            questions.append(json.loads(line))
     kept = learnable_questions(questions, rows, rollouts)
     with gzip.open(args.out, "wt") as file:
         for question in kept:

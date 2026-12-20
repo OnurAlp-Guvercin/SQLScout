@@ -2,29 +2,38 @@
 
 import importlib
 
+import pytest
+
 import config
 
 rejection_sampling = importlib.import_module("training.2_rejection_sampling")
 
 
-def record(calls, correct=True, label="ok", split="train", agent_model=None, rejected=False):
-    """calls tool call'lı sahte bir experience log satırı; rejected: tool call'suz (reddedilen) bir adım da var."""
+def record(calls, correct=True, label="ok", rejected=False):
+    """calls tool call'lı sahte bir sonuç satırı; rejected: tool call'suz (reddedilen) bir adım da var."""
     messages = [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]
     for number in range(calls):
         call = {"id": f"call_{number}", "type": "function", "function": {"name": "execute_sql", "arguments": "{}"}}
         messages += [{"role": "assistant", "content": "", "tool_calls": [call]}, {"role": "tool", "content": "ok"}]
     if rejected:
         messages += [{"role": "assistant", "content": "bozuk"}, {"role": "user", "content": "Rejected"}]
-    return {"split": split, "agent_model": agent_model or config.EVALUATION_MODEL, "correct": correct, "label": label,
-            "messages": messages}
+    return {"correct": correct, "label": label, "messages": messages}
 
 
-def test_only_correct_accepted_train_conversations_of_the_evaluation_model_enter():
-    records = [record(3), record(3, correct=False), record(3, label="fallback"), record(3, split="dev"),
-               record(3, agent_model="models/Qwen3.5-0.8B"), record(3, rejected=True), record(2), record(2, correct=None)]
+def test_only_correct_accepted_conversations_without_rejected_steps_enter():
+    records = [record(3), record(3, correct=False), record(3, label="fallback"), record(3, rejected=True), record(2),
+               record(2, correct=None)]
     long, short = rejection_sampling.split_by_length(records)
     assert long == [records[0]]
-    assert short == [records[6]]
+    assert short == [records[4]]
+
+
+def test_only_a_train_run_of_the_evaluation_model_is_used():
+    rejection_sampling.check_run({"split": "train", "config": {"config.AGENT_MODEL": config.EVALUATION_MODEL}})
+    with pytest.raises(SystemExit):
+        rejection_sampling.check_run({"split": "dev", "config": {"config.AGENT_MODEL": config.EVALUATION_MODEL}})
+    with pytest.raises(SystemExit):
+        rejection_sampling.check_run({"split": "train", "config": {"config.AGENT_MODEL": "models/Qwen3.5-0.8B"}})
 
 
 def test_more_than_two_tool_calls_is_long():

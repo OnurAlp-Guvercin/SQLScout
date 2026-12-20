@@ -44,7 +44,8 @@ class Context:
             self.stats[name] += reply.get(name) or 0
 
     def answer(self, sql, label, error_message=None):
-        """Sorunun sonucu: cevap, label ve sonuç dosyasına yazılacak her şey."""
+        """Sorunun sonucu: cevap, label ve sonuç dosyasına yazılacak her şey; messages: agent model'in gördüğü
+        konuşmanın tamamı (experience log, eğitim verisi)."""
         return {"sql": sql, "label": label, "error_message": error_message, "tool_calls": self.calls, **self.stats,
                 "stop_reason": self.stop_reason, "evaluations": self.evaluations,
-                "evaluation_error": self.evaluation_error, "steps": self.steps}
+                "evaluation_error": self.evaluation_error, "steps": self.steps, "messages": self.messages}

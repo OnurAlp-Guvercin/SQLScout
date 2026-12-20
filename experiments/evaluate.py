@@ -1,8 +1,9 @@
 """BIRD dev'i (ya da eğitim verisi toplamak için train'i) çalıştırır, BIRD kuralıyla puanlar (result key) ve sonucu
-results/<deney>.jsonl'a yazar. Experience log'u harness/agent.py yazar; buradan split, question_id ve cevabın doğru olup
-olmadığı eklenir.
-Kullanım: python -m experiments.evaluate [--name <deney>] [--split train] [--questions <json>] [--limit n] [--no-memory]
-(--questions: soruları split'in json'u yerine bu dosyadan alır, ör. data/bird/dev/test_220.json; --limit n: soruların
+results/test_results/<deney>.jsonl'a yazar (soru dosyası data/bird/train/ altındaysa eğitim verisi toplanır, sonuç
+results/training/'e).
+Her satır bir soru: cevap, puanı ve agent model'in gördüğü konuşmanın tamamı (experience log; eğitim verisi buradan).
+Kullanım: python -m experiments.evaluate [--name <deney>] [--questions <json>] [--limit n] [--no-memory]
+(--questions: soru dosyası, ör. data/bird/dev/test_220.json ya da data/bird/train/train.json; --limit n: soruların
 sabit bir örneklemi; aynı n hep aynı soruları seçer). Sorular sırayla çalışır. Ad verilmezse
 koşunun adı split ve başlama zamanıdır; aynı adla yeniden başlatılan koşu kaldığı yerden sürer (resume).
 
@@ -27,8 +28,27 @@ from harness.context import memory, prepare
 from harness.tools import execute_sql, search_values
 from llm import client, prompts
 
+# ===== Değiştirilebilir =====
+# Argument'sız çalışınca (ör. IDE'de Run) bunlar kullanılır; komut satırında verilen argument bunları ezer.
+
+NAME = None  # --name: koşunun adı; None: split ve başlama zamanı. Aynı adla başlatılan koşu kaldığı yerden sürer
+# --questions: soru dosyası (proje köküne göre), ör. "data/bird/dev/test_220.json". data/bird/train/ altındaysa
+# (ör. "data/bird/train/train.json") train koşusudur: eğitim verisi toplanır, sonuç results/training/'e gider.
+QUESTIONS = "data/bird/dev/dev.json"
+LIMIT = None  # --limit: soruların sabit bir örneklemi, ör. 10; None: hepsi
+MEMORY = True  # False ya da --no-memory: benzer çözülmüş sorular bağlama eklenmez (ablation)
+
+# ===== Sabitler =====
+
 SAMPLE_SEED = 0  # --limit n: soruların bu seed'le seçilmiş sabit bir örneklemi
+TEST_RESULTS = "test_results"  # dev ve test seti koşularının sonuçları: results/test_results/
+TRAINING_RESULTS = "training"  # eğitim için koşuların (train soruları, pass rate) sonuçları: results/training/
 SETUP_KEYS = ("split", "questions", "limit", "config", "prompts")  # aynı adla sürdürülen koşuda bunlar değişmemeli
+
+
+def split_of(questions_path):
+    """Soru dosyası data/bird/train/ altındaysa "train" (eğitim verisi toplanır), değilse "dev"."""
+    return "train" if config.BIRD_TRAIN_DIR.resolve() in Path(questions_path).resolve().parents else "dev"
 
 
 def load_questions(split="dev", questions_file=None):
@@ -105,17 +125,16 @@ def is_correct(db_path, sql, gold):
 
 
 def run_one(question, run=None, split="dev"):
-    """Bir soruyu cevaplar ve puanlar; sonuç dosyasının bir satırını return eder. Gold SQL yalnızca puanlamada
-    kullanılır: agent'a gitmez, experience log'a not olarak yazılır. run: koşunun adı ve ilk başlama zamanı (header'da;
-    sürdürülen koşu aynısını kullanır); memory'de train koşularının ve bu koşunun soruları örnek olur. split: experience log'a yazılır; eğitime yalnızca
-    train girer."""
+    """Bir soruyu cevaplar ve puanlar; sonuç dosyasının bir satırını (konuşma dahil) return eder. Gold SQL yalnızca
+    puanlamada kullanılır, agent'a gitmez. run: koşunun adı ve ilk başlama zamanı (header'da; sürdürülen koşu aynısını
+    kullanır); memory'de train koşularının ve bu koşunun soruları örnek olur. split: memory'ye yazılır."""
     start = time.monotonic()
-    row = {"question_id": question["question_id"], "db_id": question["db_id"]}
+    row = {"question_id": question["question_id"], "db_id": question["db_id"], "question": question["question"],
+           "evidence": question["evidence"]}
     gold = run_gold(question)
     if not gold["ok"]:
         row["gold_error"] = gold["error"]
-    tags = {"split": split, "dataset": "bird", "question_id": question["question_id"], "gold_sql": question["SQL"],
-            "run": run}
+    tags = {"split": split, "run": run}
 
     def check(sql):
         return is_correct(question["db_path"], sql, gold)
@@ -173,21 +192,23 @@ def code_version():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--name", help="verilmezse split ve başlama zamanı; aynı adla koşu kaldığı yerden sürer")
-    parser.add_argument("--split", choices=["dev", "train"], default="dev",
-                        help="train: eğitim verisi toplamak için (experience log'a split = train yazılır)")
-    parser.add_argument("--questions", help="soruları bu json'dan alır (split'in json'uyla aynı biçim), "
-                                            "ör. data/bird/dev/test_220.json")
-    parser.add_argument("--limit", type=int)
-    parser.add_argument("--no-memory", action="store_true", help="ablation: bağlama benzer çözülmüş sorular eklenmez")
+    parser.add_argument("--name", default=NAME, help="verilmezse split ve başlama zamanı; aynı adla koşu sürer")
+    parser.add_argument("--questions", default=QUESTIONS, help="soru dosyası, ör. data/bird/dev/test_220.json; "
+                                                               "data/bird/train/ altındaysa train koşusu")
+    parser.add_argument("--limit", type=int, default=LIMIT)
+    parser.add_argument("--no-memory", action="store_true", default=not MEMORY,
+                        help="ablation: bağlama benzer çözülmüş sorular eklenmez")
     args = parser.parse_args()
     if args.no_memory:
         config.MEMORY = False  # başlıktaki config'e de böyle yazılır
 
+    questions_path = config.PROJECT_DIR / args.questions
+    args.split = split_of(questions_path)
     args.name = args.name or f"{args.split}_{time.strftime('%Y%m%d_%H%M%S')}"
-    questions = sample(load_questions(args.split, args.questions), args.limit)
-    config.RESULTS_DIR.mkdir(exist_ok=True)
-    out_path = config.RESULTS_DIR / f"{args.name}.jsonl"
+    questions = sample(load_questions(args.split, questions_path), args.limit)
+    results_dir = config.RESULTS_DIR / (TRAINING_RESULTS if args.split == "train" else TEST_RESULTS)
+    results_dir.mkdir(parents=True, exist_ok=True)
+    out_path = results_dir / f"{args.name}.jsonl"
     is_new = not out_path.exists()
     header, rows = resume(out_path, experiment_header(args, len(questions)), SETUP_KEYS)
     answered = {row["question_id"] for row in rows}

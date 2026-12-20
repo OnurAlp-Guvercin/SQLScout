@@ -12,16 +12,6 @@
             "justMyCode": true
         },
         {
-            "name": "debug.py: example question, writes nothing",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/debug.py",
-            "cwd": "${workspaceFolder}",
-            "env": {"PYTHONPATH": "${workspaceFolder}"},
-            "python": "${workspaceFolder}/.venv/bin/python",
-            "justMyCode": true
-        },
-        {
             "name": "evaluate: 2 dev questions",
             "type": "debugpy",
             "request": "launch",

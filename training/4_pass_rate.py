@@ -1,9 +1,9 @@
-"""DAPO verisi için pass rate: SFT'li agent model, training/3_filter_dapo_data.py'nin seçtiği her soruyu harness'ta temperature 1
-ile ROLLOUTS (4) kez çözmeye çalışır; kaçının doğru olduğu (cevabın sonucu gold'unkiyle aynı mı) results/<ad>.jsonl'a yazılır.
+"""GRPO verisi için pass rate: SFT'li agent model, training/3_filter_grpo_data.py'nin seçtiği (grpo.jsonl) her soruyu harness'ta temperature 1
+ile ROLLOUTS (4) kez çözmeye çalışır; kaçının doğru olduğu (cevabın sonucu gold'unkiyle aynı mı) results/training/<ad>.jsonl'a yazılır.
 Final check'te evaluation model'e gidilmez, hatasız çalışan her cevap onaylanmış sayılır; harness'ın dosyaları değişmez.
 Model sunucusunu script kendisi açar ve kapatır; sorular paralel çalışır, sunucu aynı anda gelen istekleri tek batch'te üretir.
-Kullanım: python -m training.4_pass_rate [--name <ad>] [--limit n] [--model <klasör>] [--unsolved-in results/<koşu>.jsonl]
-→ results/<ad>.jsonl (aynı adla kaldığı yerden sürer); denemelerin konuşmaları experience/<ad>.jsonl'a.
+Kullanım: python -m training.4_pass_rate [--name <ad>] [--limit n] [--model <klasör>] [--unsolved-in results/training/<koşu>.jsonl]
+→ results/training/<ad>.jsonl (aynı adla kaldığı yerden sürer). Denemelerin konuşmaları ve memory yazılmaz.
 --model başka bir agent model'i ölçer; --unsolved-in yalnızca o koşuda hiç çözülemeyen (0 doğru) soruları alır."""
 
 import argparse
@@ -13,7 +13,6 @@ import random
 import signal
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -29,7 +28,7 @@ from harness.context import prepare
 from harness.tools import search_values, submit
 from llm import client, prompts
 
-filter_dapo_data = importlib.import_module("training.3_filter_dapo_data")  # adı rakamla başlıyor, import satırı olmaz
+filter_grpo_data = importlib.import_module("training.3_filter_grpo_data")  # adı rakamla başlıyor, import satırı olmaz
 
 MODEL = "models/Qwen3.5-0.8B-sft/merged"
 PORT = 8081  # 8080'deki agent model sunucusuyla çakışmasın
@@ -46,41 +45,22 @@ MAX_PROMPT_TOKENS = 12288  # RLVR'ın (training/rlvr.ipynb) sınırı; daha uzun
 MAX_DATABASE_MB = 500  # RLVR'ın Colab paketine (dapo_data.tar.gz) giren veritabanları
 AGENT_MODEL_ERROR = "the agent model gave an error"  # harness/agent.py'nin stop_reason'ı
 
-write_experience = agent.write_experience
-experience_lock = threading.Lock()
-pending = threading.local()  # her thread'in o an çözdüğü sorunun, henüz yazılmamış denemeleri
-
-
 def accept_without_review(sql, context):
     """Final check'in ikinci kapısı: evaluation model'e gitmeden onaylanmış sayılır; doğruluğu gold ölçer."""
     return True, ""
-
-
-def keep_experience(context, result, tags):
-    """Denemenin experience log kaydını bekletir: bir sorunun denemeleri soru bitince birlikte yazılır, yarıda kalan
-    soru (sunucu düştü) log'da iz bırakmaz."""
-    pending.records.append((context, result, tags))
-
-
-def write_pending_experience():
-    """Bekleyen denemeleri yazar; paralel soruların satırları birbirine karışmasın diye aynı anda tek soru."""
-    with experience_lock:
-        for record in pending.records:
-            write_experience(*record)
 
 
 def use_rollout_settings(model=MODEL):
     """Bu koşuya özgü ayarlar, yalnızca bu süreçte. Memory kapalı: rollout'lar ne benzer soru görür ne memory'ye yazılır."""
     config.AGENT_MODEL = model
     config.AGENT_MODEL_URL = f"http://127.0.0.1:{PORT}/v1"
-    config.EVALUATION_MODEL = "none"  # experience log ve sonuç dosyası final check'te evaluation model olmadığını yazar
+    config.EVALUATION_MODEL = "none"  # sonuç dosyası final check'te evaluation model olmadığını yazar
     config.MEMORY = False
     client.TEMPERATURE = TEMPERATURE
     client.TOP_P = TOP_P
     client.LLM_TIMEOUT_SECONDS = LLM_TIMEOUT_SECONDS
     agent.RETRY_TEMPERATURE = TEMPERATURE
     submit.evaluate_answer = accept_without_review
-    agent.write_experience = keep_experience
 
 
 def unsolved_ids(path):
@@ -94,9 +74,12 @@ def unsolved_ids(path):
 
 
 def load_questions(limit, unsolved_in=None):
-    """grpo.json'un DAPO'da kullanılabilecek soruları, veritabanı yollarıyla; seed'le karışık sırada (erken duran koşu da
+    """grpo.jsonl'un DAPO'da kullanılabilecek soruları, veritabanı yollarıyla; seed'le karışık sırada (erken duran koşu da
     bütün veritabanlarından). unsolved_in verilirse yalnızca o sonuçta hiç çözülemeyenler."""
-    questions = json.loads(filter_dapo_data.OUT_PATH.read_text())
+    questions = []
+    with open(filter_grpo_data.OUT_PATH) as file:
+        for line in file:
+            questions.append(json.loads(line))
     if unsolved_in:
         ids = unsolved_ids(unsolved_in)
         questions = [question for question in questions if question["question_id"] in ids]
@@ -156,9 +139,8 @@ def start_server(log_path):
 
 def solve(question, run):
     """Bir soruyu ROLLOUTS kez çözer ve her cevabı gold'a göre puanlar. Return: sonuç dosyasının bir satırı. Agent model
-    cevap vermezse (sunucu düştü) hata verir: o sorunun ne satırı ne denemeleri yazılır."""
+    cevap vermezse (sunucu düştü) hata verir: o sorunun satırı yazılmaz."""
     start = time.monotonic()
-    pending.records = []
     gold = evaluate.run_gold(question)
 
     def check(sql):
@@ -179,7 +161,6 @@ def solve(question, run):
            "seconds": round(time.monotonic() - start, 2)}
     if not gold["ok"]:
         row["gold_error"] = gold["error"]
-    write_pending_experience()
     return row
 
 
@@ -239,7 +220,9 @@ def main():
     use_rollout_settings(args.model)
 
     questions = load_questions(args.limit, args.unsolved_in)
-    out_path = config.RESULTS_DIR / f"{args.name}.jsonl"
+    results_dir = config.RESULTS_DIR / evaluate.TRAINING_RESULTS
+    results_dir.mkdir(parents=True, exist_ok=True)
+    out_path = results_dir / f"{args.name}.jsonl"
     header = evaluate.experiment_header(args, len(questions))
     for name in ("ROLLOUTS", "TEMPERATURE", "TOP_P", "LLM_TIMEOUT_SECONDS", "MAX_PROMPT_TOKENS",
                  "MAX_DATABASE_MB"):
@@ -247,11 +230,7 @@ def main():
     header["config"]["training.pass_rate.MODEL"] = args.model
     if args.unsolved_in:
         header["config"]["training.pass_rate.UNSOLVED_IN"] = args.unsolved_in.name
-    header.update({"system": "pass_rate", "questions": filter_dapo_data.OUT_PATH.name, "workers": WORKERS})
-    # Denemeler kendi experience log'una: Nemotron'un ve diğer koşuların kayıtlarına (experience/log.jsonl) karışmaz.
-    # Başlığın config'inden sonra değişir; böylece aynı adla sürdürülen koşu ayar değişikliği sayılmaz.
-    config.EXPERIENCE_LOG = config.EXPERIENCE_LOG.parent / f"{args.name}.jsonl"
-    header["experience_log"] = str(config.EXPERIENCE_LOG.relative_to(config.PROJECT_DIR))
+    header.update({"system": "pass_rate", "questions": filter_grpo_data.OUT_PATH.name, "workers": WORKERS})
     is_new = not out_path.exists()
     header, rows = evaluate.resume(out_path, header, evaluate.SETUP_KEYS)
     answered = {row["question_id"] for row in rows}
@@ -265,7 +244,7 @@ def main():
     if is_new:
         out_path.write_text(json.dumps(header) + "\n")
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # kill de Ctrl+C gibi temiz kapansın
-    log_path = config.RESULTS_DIR / f"{args.name}.server.log"
+    log_path = results_dir / f"{args.name}.server.log"
     try:
         for restart in range(MAX_RESTARTS + 1):
             error = run_until_server_dies(questions, header, out_path, rows, log_path)

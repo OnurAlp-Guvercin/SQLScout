@@ -125,6 +125,14 @@ def test_without_an_api_key_the_answer_is_accepted_without_the_evaluation_model(
     assert context.evaluation_error == submit.NO_API_KEY and context.evaluations == []
 
 
+def test_when_evaluation_is_off_the_answer_is_accepted_without_the_evaluation_model(db, monkeypatch):
+    monkeypatch.setattr(config, "EVALUATION", False)
+    monkeypatch.setattr(client, "chat", lambda *args, **kwargs: 1 / 0)  # çağrılırsa test düşer
+    context = Context("How many items?", "", db)
+    assert submit.run("SELECT COUNT(*) FROM items", context) == {"done": True, "note": None, "stopped": None}
+    assert context.evaluation_error == submit.EVALUATION_OFF and context.evaluations == []
+
+
 def test_evaluation_model_needs_a_key_only_on_the_api(monkeypatch):
     monkeypatch.setattr(submit, "has_evaluation_model", HAS_EVALUATION_MODEL)
     monkeypatch.setattr(client, "api_key", lambda: None)

@@ -7,9 +7,8 @@ data/
 # Yerel model dosyaları (agent model, embedding modeli; ~2.7 GB); README'de nasıl indirileceği yazıyor
 models/
 
-# Çalışma sırasında biriken kayıtlar (experience log) ve koşuların terminal çıktısı
-experience/
-results/*.log
+# Koşuların terminal çıktısı
+results/**/*.log
 
 # UHeM işlerinin çıktısı (jupyter.log sunucunun token'ını içerir)
 jupyter.log

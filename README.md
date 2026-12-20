@@ -41,27 +41,27 @@ All decisions and the work they are based on (in Turkish): [docs/AGENTIC_FLOW.md
 ## Code
 
 ```
-config.py, run.py, debug.py
+config.py, run.py
 harness/      the flow, no LLM: agent.py (loop), state.py (per-question state), database.py (SQLite), context/ (step 1),
               tools/ (one file per tool)
 llm/          talking to the models: client.py, prompts.py
 experiments/  measurement: evaluate.py, baseline.py, report.py
 training/     data preparation for training: 1_clean_bird.py, 2_rejection_sampling.py (SFT data),
-              3_filter_dapo_data.py, 4_pass_rate.py, 5_pass_rate_filter.py (DAPO data); SFT: sft.ipynb (Colab, Unsloth);
+              3_filter_grpo_data.py, 4_pass_rate.py, 5_pass_rate_filter.py (DAPO data); SFT: sft.ipynb (Colab, Unsloth);
               RLVR: rlvr.ipynb (Colab or a Slurm cluster with uhem_*.sh; TRL + vLLM; DAPO or Dr. GRPO)
 tests/        no API needed, a small test database
 ```
 
 | File | Step | What it does |
 |---|---|---|
-| `harness/agent.py` | 2, 8 | The agent loop: each tool is one branch that goes to one file; reading tool calls, repeats, fallback answer, experience log |
+| `harness/agent.py` | 2, 8 | The agent loop: each tool is one branch that goes to one file; reading tool calls, repeats, fallback answer; the answer carries the whole conversation |
 | `harness/context/prepare.py`, `memory.py` | 1 | Initial context: schema, column descriptions and profiles, evidence; similar solved questions |
 | `harness/tools/search_values.py` | 3 | Searching values |
 | `harness/tools/execute_sql.py` | 4–6 | Pre-check, real execution and cache, turning the result into text |
 | `harness/tools/submit.py` | 7 | Final check: runs without error; the evaluation model judges every answer and gives a reason |
 | `harness/database.py` | 1, 5, 6 | SQLite: read-only execution, `EXPLAIN`, schema, profiles and column descriptions |
 | `llm/client.py`, `llm/prompts.py` | | Talking to the models; everything the models see (prompts and tool definitions) |
-| `experiments/` | | Evaluation on BIRD dev, the base (a tool-free single SQL), result tables. Every question, wherever it runs, is written to the experience log (`experience/log.jsonl`) for training the agent later |
+| `experiments/` | | Evaluation on BIRD dev, the base (a tool-free single SQL), result tables. Each run is one file: every line is a question with its answer, its score and the whole conversation (the experience log, the training data) |
 | `config.py` | | All constants, including the two models (`AGENT_MODEL`, `EVALUATION_MODEL`) and their addresses |
 
 Every part of the flow is always on; the ablation flag is `--no-memory` (no similar solved questions in the context). Details (in Turkish): [docs/KOD_YAPISI.md](docs/KOD_YAPISI.md).
@@ -90,7 +90,7 @@ mkdir -p data/bird/dev && mv dev_20240627/dev.json data/bird/dev/ && unzip -q de
 # Gold cleaning, once: removes questions whose gold SQL errors or returns no rows (a split that is not downloaded is skipped)
 python -m training.1_clean_bird
 # The test set (data/bird/dev/test_220.json), rebuilt from the question ids in a test result file
-python -c "import json; ids = {json.loads(l).get('question_id') for l in open('results/test220_base_r1.jsonl')}; json.dump([q for q in json.load(open('data/bird/dev/dev.json')) if q['question_id'] in ids], open('data/bird/dev/test_220.json', 'w'), indent=2)"
+python -c "import json; ids = {json.loads(l).get('question_id') for l in open('results/test_results/test220_base_r1.jsonl')}; json.dump([q for q in json.load(open('data/bird/dev/dev.json')) if q['question_id'] in ids], open('data/bird/dev/test_220.json', 'w'), indent=2)"
 
 # Local models (the models/ folder is not in the repository)
 hf download Qwen/Qwen3.5-0.8B --local-dir models/Qwen3.5-0.8B   # the base model; the agent model is its trained version
@@ -105,13 +105,13 @@ mlx_lm.server --model models/Qwen3.5-0.8B-sft-drgrpo-step140-round2-step64/merge
 # A single question: prints every step of the agent
 python run.py --db data/bird/dev/dev_databases/california_schools/california_schools.sqlite "How many schools are in Alameda county?"
 
-# Evaluation and the base on the same questions (each run writes results/<name>.jsonl; without --name the name is
+# Evaluation and the base on the same questions (each run writes results/test_results/<name>.jsonl; without --name the name is
 # the start time; starting a stopped run again with the same name goes on where it stopped)
 python -m experiments.evaluate --name trial --limit 10
 # the test set: 20 questions from each of the 11 dev databases, keeping each database's difficulty mix (seed 0)
 python -m experiments.evaluate --name test_sft --questions data/bird/dev/test_220.json
 python -m experiments.baseline --name trial_base --limit 10
-python -m experiments.report results/trial*.jsonl
+python -m experiments.report results/test_results/trial*.jsonl
 
 # Every file under harness/, llm/ and experiments/ also runs on its own with a built-in example (a question on the
 # trains database of BIRD train, so it needs data/bird/train/train_databases/trains/), e.g.
@@ -128,7 +128,7 @@ The models and their addresses are in `config.py`.
 The agent model always runs locally; only the evaluation model in the final check is on NVIDIA's API. The commands are the same either way.
 
 - **With the evaluation model:** create a `.env` file in the project root with `NVIDIA_API_KEY=<key>` (a free key from build.nvidia.com). An `NVIDIA_API_KEY` environment variable works too. Every submitted answer is judged; if it is judged wrong, the agent gets the reason and can try again.
-- **Without it:** have no `.env` file and no `NVIDIA_API_KEY` variable. No request goes to the API: the final check only checks that the answer runs without error, and the answer is accepted. The agent gets no note on a wrong answer, so accuracy can be lower. `run.py` prints that the evaluation model was skipped, and result files record it in `evaluation_error`.
+- **Without it:** set `EVALUATION = False` in `config.py`, or have no `.env` file and no `NVIDIA_API_KEY` variable. No request goes to the API: the final check only checks that the answer runs without error, and the answer is accepted. The agent gets no note on a wrong answer, so accuracy can be lower. `run.py` prints that the evaluation model was skipped, and result files record it in `evaluation_error`.
 
 ## Documents
 

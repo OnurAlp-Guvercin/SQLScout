@@ -1,10 +1,9 @@
 """Adım 2 ve 8: agent loop. Agent model her turda tek bir tool çağırır, harness onu çalıştırır ve sonucu geri verir.
-Cevap kabul edilmeden durursa fallback answer döner. Soru bitince experience log yazılır."""
+Cevap kabul edilmeden durursa fallback answer döner. Cevap konuşmanın tamamını (messages) da taşır; onu kaydetmek
+çağıranın işidir (evaluate.py sonuç dosyasına, run.py experience log'a yazar)."""
 
 import json
-import time
 import uuid
-from pathlib import Path
 
 import config
 from harness.context import memory, prepare
@@ -22,7 +21,7 @@ REJECTED_CALL = ("Rejected: no valid tool call was found in your reply. Call exa
 
 
 def answer_question(question, evidence, db_path, tags=None, score=None, show_step=None):
-    """Bir soruyu baştan sona çözer. tags: experience log'a eklenecek bilgiler (ör. split). score: cevabı gold'a göre
+    """Bir soruyu baştan sona çözer. tags: memory için split ve run (değerlendirmede). score: cevabı gold'a göre
     puanlayan fonksiyon; yalnızca değerlendirmede verilir, cevap kesinleşince çağrılır, agent onu görmez."""
     tags = tags or {}
     context = Context(question, evidence, db_path, show_step=show_step)
@@ -38,7 +37,6 @@ def answer_question(question, evidence, db_path, tags=None, score=None, show_ste
         result = fallback_answer(context)  # adım 8
     result["correct"] = None if score is None else result["sql"] is not None and score(result["sql"])
     result["memory_examples"] = [example["question"] for example in examples]
-    write_experience(context, result, tags)
     if config.MEMORY and result["sql"] is not None:
         label = "unchecked" if result["evaluation_error"] else result["label"]  # kontrolsüz cevap örnek olmaz
         memory.add([{"question": question, "evidence": evidence, "sql": result["sql"], "split": tags.get("split", "use"),
@@ -173,20 +171,7 @@ def fallback_answer(context):
     return context.answer(context.submitted_sql, "fallback")
 
 
-def write_experience(context, result, tags):
-    """Experience log: her soru bir satır (run.py, evaluate, kullanım). Agent model'in gördüğü konuşmanın tamamı, modele
-    sunulan tool tanımları, model adları ve cevap; ileride agent'ın eğitim verisi. correct yalnızca değerlendirmede dolu."""
-    record = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "split": "use", **tags, "db_id": Path(context.db_path).stem,
-              "question": context.question, "evidence": context.evidence, "sql": result["sql"], "label": result["label"],
-              "correct": result["correct"], "stop_reason": result["stop_reason"],
-              "evaluation_error": result["evaluation_error"], "agent_model": config.AGENT_MODEL,
-              "evaluation_model": config.EVALUATION_MODEL, "tools": prompts.TOOLS, "messages": context.messages}
-    config.EXPERIENCE_LOG.parent.mkdir(parents=True, exist_ok=True)
-    with open(config.EXPERIENCE_LOG, "a") as file:
-        file.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-
-if __name__ == "__main__":  # örnek bir train sorusu (agent model yerel sunucuda); experience log'a ve memory'ye yazar
+if __name__ == "__main__":  # örnek bir train sorusu (agent model yerel sunucuda); memory'ye yazar
     db_path = config.BIRD_TRAIN_DIR / "train_databases" / "trains" / "trains.sqlite"
     question = "Please list the IDs of all the cars on train no.1 that have 2 wheels."
     evidence = "train no.1 refers to train_id = 1; 2 wheels refers to wheels = 2"

@@ -1,4 +1,4 @@
-"""training/3_filter_dapo_data.py, 4_pass_rate.py ve 5_pass_rate_filter.py: DAPO'nun soru havuzu, pass rate ve filtresi."""
+"""training/3_filter_grpo_data.py, 4_pass_rate.py ve 5_pass_rate_filter.py: DAPO'nun soru havuzu, pass rate ve filtresi."""
 
 import gzip
 import importlib
@@ -12,7 +12,7 @@ from harness.tools import submit
 from llm import client
 from tests.fakes import execute_reply, submit_reply
 
-filter_dapo_data = importlib.import_module("training.3_filter_dapo_data")
+filter_grpo_data = importlib.import_module("training.3_filter_grpo_data")
 pass_rate = importlib.import_module("training.4_pass_rate")
 pass_rate_filter = importlib.import_module("training.5_pass_rate_filter")
 
@@ -24,7 +24,7 @@ WRONG = "SELECT id FROM items"
 def rollout_settings(monkeypatch):
     """use_rollout_settings'in değiştirdiği her şey test bitince eski hâline döner."""
     changed = [(config, "AGENT_MODEL"), (config, "AGENT_MODEL_URL"), (config, "EVALUATION_MODEL"), (config, "MEMORY"),
-               (client, "TEMPERATURE"), (client, "TOP_P"), (client, "LLM_TIMEOUT_SECONDS"), (agent, "RETRY_TEMPERATURE"), (agent, "write_experience"),
+               (client, "TEMPERATURE"), (client, "TOP_P"), (client, "LLM_TIMEOUT_SECONDS"), (agent, "RETRY_TEMPERATURE"),
                (submit, "evaluate_answer")]
     for module, name in changed:
         monkeypatch.setattr(module, name, getattr(module, name))
@@ -42,7 +42,7 @@ def test_questions_used_in_sft_are_left_out(tmp_path):
         for question_id in (1, 3):
             file.write(json.dumps({"question_id": question_id, "messages": []}) + "\n")
     questions = [{"question_id": number} for number in range(5)]
-    kept = filter_dapo_data.unused_questions(questions, filter_dapo_data.sft_question_ids(path))
+    kept = filter_grpo_data.unused_questions(questions, filter_grpo_data.sft_question_ids(path))
     assert kept == [{"question_id": 0}, {"question_id": 2}, {"question_id": 4}]
 
 
@@ -73,25 +73,22 @@ def test_every_rollout_is_scored_against_gold(db, fake_model, rollout_settings):
     assert len(seen) == 2 * pass_rate.ROLLOUTS  # yalnızca agent model'e istek gitti
 
 
-def test_rollouts_go_to_the_experience_log_but_not_to_memory(db, fake_model, rollout_settings):
+def test_rollouts_go_neither_to_the_experience_log_nor_to_memory(db, fake_model, rollout_settings):
     replies, _ = fake_model
     for _ in range(pass_rate.ROLLOUTS):
         replies += [execute_reply(GOLD), submit_reply(GOLD)]
     pass_rate.solve(question(db), "test run")
-    records = [json.loads(line) for line in config.EXPERIENCE_LOG.read_text().splitlines()]
-    assert [record["rollout"] for record in records] == list(range(pass_rate.ROLLOUTS))
-    assert all(record["evaluation_model"] == "none" and record["correct"] for record in records)
+    assert not config.EXPERIENCE_LOG.exists()
     assert not config.MEMORY_DB.exists()
 
 
-def test_run_stops_and_logs_nothing_when_the_agent_model_does_not_answer(db, monkeypatch, rollout_settings):
+def test_run_stops_when_the_agent_model_does_not_answer(db, monkeypatch, rollout_settings):
     def no_server(*args, **kwargs):
         raise RuntimeError("Modele ulaşılamadı")
 
     monkeypatch.setattr(client, "chat", no_server)
     with pytest.raises(RuntimeError, match="agent model gave an error"):
         pass_rate.solve(question(db), "test run")
-    assert not config.EXPERIENCE_LOG.exists()  # kesinti experience log'a deneme olarak yazılmaz
 
 
 def test_summary_counts_questions_by_correct_rollouts(capsys):

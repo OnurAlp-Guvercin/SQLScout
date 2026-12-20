@@ -12,6 +12,7 @@ from llm import client, prompts
 
 NO_API_KEY = (f"no API key ({client.LLM_API_KEY_NAME} in .env): the answer was accepted without the evaluation "
               "model")
+EVALUATION_OFF = "the evaluation model is turned off (config.EVALUATION = False): the answer was accepted without it"
 REVIEWER_NOTE = ("A reviewer judged this query to be wrong for the question: {reason} Check it against the question "
                  "and the evidence, run a corrected query and submit it.")
 
@@ -43,8 +44,12 @@ def fail(note, context):
 def evaluate_answer(sql, context):
     """Evaluation model'e başlangıç bağlamını (memory örnekleri olmadan), SQL'i ve sonucunu verip "doğru mu?" diye
     sorar. Return: (correct, reason); karar context.evaluations'a yazılır. Model cevap vermezse agent'ın cevabı
-    kaybolmasın diye kabul edilir ve hata context.evaluation_error'da kalır. API key yoksa evaluation model'e
-    gidilmez: cevap kabul edilir ve nedeni context.evaluation_error'da kalır."""
+    kaybolmasın diye kabul edilir ve hata context.evaluation_error'da kalır. Evaluation model kapalıysa
+    (config.EVALUATION) ya da API key yoksa ona gidilmez: cevap kabul edilir ve nedeni context.evaluation_error'da
+    kalır."""
+    if not config.EVALUATION:
+        context.evaluation_error = EVALUATION_OFF
+        return True, ""
     if not has_evaluation_model():
         context.evaluation_error = NO_API_KEY
         return True, ""

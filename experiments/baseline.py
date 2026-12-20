@@ -1,7 +1,7 @@
 """Base: tool'suz tek SQL. Model adım 1'in bağlamını görür ve tek seferde bir SQL yazar (temperature 0); agent loop,
 tool ve final check yoktur. Agentic sistem bununla karşılaştırılır; sonuç dosyası evaluate.py'ninkiyle aynı
 biçimdedir, report.py ikisini de okur.
-Kullanım: python -m experiments.baseline [--name <deney>] [--model agent|evaluation] [--limit n] → results/<deney>.jsonl
+Kullanım: python -m experiments.baseline [--name <deney>] [--model agent|evaluation] [--limit n] → results/test_results/<deney>.jsonl
 Ad verilmezse "base_<model>" ve başlama zamanı; aynı adla yeniden başlatılan koşu kaldığı yerden sürer."""
 
 import argparse
@@ -62,8 +62,9 @@ def main():
     header = {"experiment": args.name, "dataset": "bird", "split": "dev", "limit": args.limit,
               "question_count": len(questions), "system": "baseline", "code": evaluate.code_version(), "model": model,
               "temperature": 0, "prompt": prompts.WRITE_SQL}
-    config.RESULTS_DIR.mkdir(exist_ok=True)
-    out_path = config.RESULTS_DIR / f"{args.name}.jsonl"
+    results_dir = config.RESULTS_DIR / evaluate.TEST_RESULTS
+    results_dir.mkdir(parents=True, exist_ok=True)
+    out_path = results_dir / f"{args.name}.jsonl"
     is_new = not out_path.exists()
     header, rows = evaluate.resume(out_path, header, SETUP_KEYS)
     answered = {row["question_id"] for row in rows}

@@ -1,8 +1,6 @@
 """harness/context/memory.py testleri (adım 1): benzer çözülmüş soruların seçimi ve bağlama eklenmesi. Embedding modeli
 yüklenmez; conftest.py'deki sahte embedding kelime paylaşımına bakar."""
 
-import json
-
 import config
 from harness import agent
 from harness.context import memory, prepare
@@ -61,11 +59,10 @@ def test_a_solved_question_helps_the_next_one(db, fake_model):
     replies, seen = fake_model
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)] * 2
     agent.answer_question("How many items are there?", "", db)
-    agent.answer_question("How many items are there in total?", "", db)
+    second = agent.answer_question("How many items are there in total?", "", db)
     assert f"SQL: {COUNT_SQL}" not in seen[0][1]["content"]  # ilk soruda bellek boş
     assert f"SQL: {COUNT_SQL}" in seen[2][1]["content"]  # ikinci soru ilkinin cevabını görüyor
-    record = json.loads(config.EXPERIENCE_LOG.read_text().splitlines()[1])
-    assert f"SQL: {COUNT_SQL}" in record["messages"][1]["content"]  # eğitim verisi de aynı bağlamı taşır
+    assert f"SQL: {COUNT_SQL}" in second["messages"][1]["content"]  # eğitim verisi de aynı bağlamı taşır
 
 
 def test_the_reviewer_does_not_see_the_examples(db, fake_model, monkeypatch):

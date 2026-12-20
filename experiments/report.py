@@ -1,6 +1,6 @@
 """Sonuç dosyalarının özeti. evaluate.py her deneyin sonunda summary'yi yazdırır. Birden çok dosya verilince
 (ör. aynı deneyin tekrar koşuları) her dosya için tek satırlık bir tablo yazar:
-python -m experiments.report results/<deney>*.jsonl"""
+python -m experiments.report results/test_results/<deney>*.jsonl"""
 
 import json
 import sys
@@ -55,5 +55,5 @@ def table(paths):
               f"{executions:.1f} | {calls:.1f}")
 
 
-if __name__ == "__main__":  # dosya verilmezse results/ altındaki bütün sonuçlar
-    table(sys.argv[1:] or sorted(config.RESULTS_DIR.glob("*.jsonl")))
+if __name__ == "__main__":  # dosya verilmezse results/ ve alt klasörlerindeki bütün sonuçlar
+    table(sys.argv[1:] or sorted(config.RESULTS_DIR.rglob("*.jsonl")))

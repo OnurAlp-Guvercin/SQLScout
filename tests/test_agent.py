@@ -1,8 +1,6 @@
 """harness/agent.py testleri: akış uçtan uca, tool call okuma ve tekrar kuralı. Model yerine sırayla verilen sahte
 cevaplar kullanılır; API'ye istek gitmez."""
 
-import json
-
 import config
 from harness import agent
 from harness.agent import Context
@@ -148,17 +146,15 @@ def test_empty_result_is_accepted(db, fake_model):
     assert answer["label"] == "ok" and answer["sql"] == EMPTY_SQL
 
 
-def test_every_question_is_written_to_the_experience_log(db, fake_model):
-    """Kullanımda (ör. run.py) da her soru loga girer; doğru SQL olmadığı için correct boş kalır."""
+def test_the_answer_carries_the_whole_conversation(db, fake_model):
+    """Cevap, agent model'in gördüğü konuşmanın tamamını taşır (eğitim verisi); kaydetmek çağıranın işidir."""
     replies, _ = fake_model
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
-    agent.answer_question("How many items?", "", db)
-    record = json.loads(config.EXPERIENCE_LOG.read_text())
-    assert record["split"] == "use" and record["correct"] is None and record["label"] == "ok"
-    assert record["agent_model"] == config.AGENT_MODEL and record["evaluation_model"] == config.EVALUATION_MODEL
-    assert record["messages"][1]["content"].endswith("Question: How many items?")  # adım 1'in bağlamı
-    assert record["messages"][-1]["content"] == "Accepted."
-    assert record["tools"] == prompts.TOOLS  # eğitimde konuşmanın yanında modele sunulan tool tanımları
+    answer = agent.answer_question("How many items?", "", db)
+    assert answer["correct"] is None and answer["label"] == "ok"  # doğru SQL verilmediği için correct boş
+    assert answer["messages"][1]["content"].endswith("Question: How many items?")  # adım 1'in bağlamı
+    assert answer["messages"][-1]["content"] == "Accepted."
+    assert not config.EXPERIENCE_LOG.exists()  # agent dosyaya yazmaz
 
 
 def test_agent_is_reminded_to_submit_when_the_budget_is_almost_gone(db, fake_model):
@@ -213,9 +209,7 @@ def test_agent_model_error_stops_the_agent_and_is_logged(db, fake_model, monkeyp
     monkeypatch.setattr(client, "chat", agent_model_down)
     answer = agent.answer_question("How many items?", "", db)
     assert answer["stop_reason"] == "the agent model gave an error: Insufficient Memory"
-    assert answer["label"] == "no_answer"
-    record = json.loads(config.EXPERIENCE_LOG.read_text())
-    assert record["stop_reason"] == answer["stop_reason"]  # soru experience log'dan kaybolmadı
+    assert answer["label"] == "no_answer" and answer["messages"][1]["role"] == "user"  # soru kaybolmadı
 
 
 def test_rejected_answer_comes_back_to_the_agent(db, fake_model, monkeypatch):
@@ -276,8 +270,6 @@ def test_answer_is_accepted_when_the_evaluation_model_cannot_be_reached(db, fake
     answer = agent.answer_question("How many items?", "", db)
     assert answer["label"] == "ok" and answer["sql"] == COUNT_SQL  # agent'ın cevabı kaybolmadı
     assert answer["evaluation_error"] == "Modele ulaşılamadı"
-    record = json.loads(config.EXPERIENCE_LOG.read_text())
-    assert record["evaluation_error"] == "Modele ulaşılamadı"
 
 
 def test_agent_and_evaluation_requests_go_to_their_own_models(db, fake_model, monkeypatch):

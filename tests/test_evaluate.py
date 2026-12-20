@@ -59,15 +59,15 @@ def test_limit_takes_a_fixed_sample_in_dataset_order():
     assert [q["question_id"] for q in first] == sorted(q["question_id"] for q in first)
     assert len({q["db_id"] for q in evaluate.sample(questions, 10)}) > 1  # ilk 10 soru gibi tek veritabanından değil
 
-def test_evaluation_adds_split_and_correctness_to_the_experience_log(db, fake_model):
+def test_the_result_row_carries_the_question_its_score_and_the_conversation(db, fake_model):
     replies, _ = fake_model
     replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]
     question = {"question_id": 7, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",
                 "SQL": "SELECT COUNT(id) FROM items"}
     row = evaluate.run_one(question)
-    record = json.loads(config.EXPERIENCE_LOG.read_text())
-    assert record["split"] == "dev" and record["question_id"] == 7 and record["correct"] is True
-    assert row["correct"] is True and "messages" not in row  # konuşma sonuç dosyasına girmez
+    assert row["question_id"] == 7 and row["question"] == "How many items?" and row["correct"] is True
+    assert row["messages"][1]["content"].endswith("Question: How many items?")  # experience log: konuşmanın tamamı
+    assert not config.EXPERIENCE_LOG.exists()  # ayrı bir log yazılmaz
 
 
 def test_evaluation_scores_the_sql_the_evaluation_model_judged(db, fake_model):
@@ -101,15 +101,15 @@ def test_a_rejected_sql_is_scored_on_its_own(db, fake_model, monkeypatch):
         {"sql": "SELECT COUNT(*) FROM items", "approved": True, "reason": "It answers the question.", "correct": True}]
 
 
-def test_a_train_question_is_logged_as_train(db, fake_model):
-    """--split train: eğitim verisi toplanır; experience log'da split = train olur."""
+def test_a_train_question_goes_to_memory_as_train(db, fake_model):
+    """Train sorularında eğitim verisi toplanır; memory'de split = train olur (orada gold'a göre doğrular örnek olur)."""
     replies, _ = fake_model
     replies += [execute_reply("SELECT COUNT(*) FROM items"), submit_reply("SELECT COUNT(*) FROM items")]
     question = {"question_id": 3, "db_id": "shop", "db_path": db, "question": "How many items?", "evidence": "",
                 "SQL": "SELECT COUNT(id) FROM items"}
     evaluate.run_one(question, split="train")
-    record = json.loads(config.EXPERIENCE_LOG.read_text())
-    assert record["split"] == "train" and record["question_id"] == 3 and record["correct"] is True
+    [record] = memory.read_rows()
+    assert record["split"] == "train" and record["correct"]
 
 
 def test_train_and_dev_databases_are_in_their_own_folders():
@@ -145,10 +145,10 @@ def test_a_stopped_run_goes_on_where_it_stopped_with_the_same_name(db, fake_mode
     run_main(monkeypatch, tmp_path, questions[:1], "--name", "trial")
     replies += [submit_reply("SELECT COUNT(*) FROM items")]  # yalnızca 2. soru için cevap var
     run_main(monkeypatch, tmp_path, questions, "--name", "trial")
-    lines = (tmp_path / "results" / "trial.jsonl").read_text().splitlines()
+    lines = (tmp_path / "results" / "test_results" / "trial.jsonl").read_text().splitlines()
     assert len(lines) == 3 and json.loads(lines[0])["experiment"] == "trial"
     assert [json.loads(line)["question_id"] for line in lines[1:]] == [1, 2]
-    runs = {json.loads(line)["run"] for line in config.EXPERIENCE_LOG.read_text().splitlines()}
+    runs = {record["run"] for record in memory.read_rows()}
     assert len(runs) == 1  # sürdürülen koşu memory'de aynı koşu sayılır
 
 
@@ -156,8 +156,17 @@ def test_a_run_without_a_name_gets_a_new_file(db, fake_model, monkeypatch, tmp_p
     replies, _ = fake_model
     replies += [submit_reply("SELECT COUNT(*) FROM items")]
     run_main(monkeypatch, tmp_path, [items_question(1) | {"db_path": db}])
-    [path] = (tmp_path / "results").glob("dev_*.jsonl")
+    [path] = (tmp_path / "results" / "test_results").glob("dev_*.jsonl")
     assert json.loads(path.read_text().splitlines()[0])["experiment"] == path.stem
+
+
+def test_a_train_run_is_written_to_training(db, fake_model, monkeypatch, tmp_path):
+    replies, _ = fake_model
+    replies += [submit_reply("SELECT COUNT(*) FROM items")]
+    train_file = str(config.BIRD_TRAIN_DIR / "train.json")  # train klasöründeki soru dosyası: train koşusu
+    run_main(monkeypatch, tmp_path, [items_question(1) | {"db_path": db}], "--name", "trial", "--questions", train_file)
+    assert (tmp_path / "results" / "training" / "trial.jsonl").exists()
+    assert not (tmp_path / "results" / "test_results" / "trial.jsonl").exists()
 
 
 def test_a_run_with_other_settings_does_not_go_on(tmp_path):
@@ -170,6 +179,11 @@ def test_a_run_with_other_settings_does_not_go_on(tmp_path):
     with pytest.raises(SystemExit, match="limit, config.AGENT_MODEL"):
         evaluate.resume(path, changed, evaluate.SETUP_KEYS)
     assert evaluate.resume(tmp_path / "new.jsonl", changed, evaluate.SETUP_KEYS) == (changed, [])
+
+
+def test_the_split_comes_from_the_folder_of_the_questions_file():
+    assert evaluate.split_of(config.BIRD_TRAIN_DIR / "train.json") == "train"
+    assert evaluate.split_of(config.BIRD_DEV_DIR / "test_220.json") == "dev"
 
 
 def test_train_questions_come_from_train_json(tmp_path, monkeypatch):
