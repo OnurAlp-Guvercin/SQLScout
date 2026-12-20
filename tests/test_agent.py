@@ -134,7 +134,7 @@ def test_final_check_failing_twice_stops_the_agent(db, fake_model):
     answer = agent.answer_question("How many items?", "", db)
     assert answer["stop_reason"] == f"the final check failed {config.FINAL_CHECK_TRIES} times"
     assert answer["tool_calls"] == config.FINAL_CHECK_TRIES and answer["label"] == "no_answer"
-    last = answer["steps"][-1]["result"]  # son not experience log'da kalır, altında neden
+    last = answer["messages"][-1]["content"]  # son not konuşmada kalır, altında neden
     assert last.startswith("Final check failed: Rejected before running: no such column: town")
     assert last.endswith(f"Stopped: the final check failed {config.FINAL_CHECK_TRIES} times.")
 
@@ -170,7 +170,7 @@ def test_remaining_budget_is_shown_under_every_result(db, fake_model):
     replies += [execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]
     answer = agent.answer_question("How many items?", "", db)
     assert seen[1][-1]["content"].endswith(f"\n[{config.MAX_TOOL_CALLS - 1} tool call(s) left.]")
-    assert answer["steps"][0]["result"] == "Columns: COUNT(*)\n1 rows:\n150"  # adım kaydında budget notu yok
+    assert answer["messages"][3]["content"] == seen[1][-1]["content"]  # eğitim verisi modelin gördüğünü taşır
 
 
 def test_third_repeat_of_the_same_call_stops_the_agent(db, fake_model):
@@ -179,7 +179,7 @@ def test_third_repeat_of_the_same_call_stops_the_agent(db, fake_model):
     answer = agent.answer_question("How many items?", "", db)
     assert answer["stop_reason"] == f"the same call was repeated {config.MAX_REPEATS} times"
     assert answer["tool_calls"] == config.MAX_REPEATS + 1 and answer["label"] == "no_answer"
-    assert answer["steps"][-1]["result"] == f"Stopped: the same call was repeated {config.MAX_REPEATS} times."
+    assert answer["messages"][-1]["content"] == f"Stopped: the same call was repeated {config.MAX_REPEATS} times."
 
 
 def test_stuck_agent_samples_its_next_step(db, fake_model, monkeypatch):
@@ -218,7 +218,7 @@ def test_rejected_answer_comes_back_to_the_agent(db, fake_model, monkeypatch):
     replies += [execute_reply(EMPTY_SQL), submit_reply(EMPTY_SQL),  # reddedildi: gerekçe agent'a döner
                 execute_reply(COUNT_SQL), submit_reply(COUNT_SQL)]  # agent düzeltti
     answer = agent.answer_question("How many items?", "", db)
-    assert answer["steps"][1]["result"] == submit.REVIEWER_NOTE.format(reason="It lists ids.")
+    assert answer["messages"][5]["content"].startswith(submit.REVIEWER_NOTE.format(reason="It lists ids."))
     assert answer["label"] == "ok" and answer["sql"] == COUNT_SQL and answer["stop_reason"] is None
 
 
@@ -234,7 +234,7 @@ def test_second_rejected_answer_stops_the_agent_with_the_last_one_as_fallback(db
 
     monkeypatch.setattr(client, "chat", evaluation_model_says_no)
     answer = agent.answer_question("How many items?", "", db)
-    assert answer["steps"][-1]["result"].endswith(f"Stopped: the final check failed {config.FINAL_CHECK_TRIES} times.")
+    assert answer["messages"][-1]["content"].endswith(f"Stopped: the final check failed {config.FINAL_CHECK_TRIES} times.")
     assert [evaluation["sql"] for evaluation in answer["evaluations"]] == [COUNT_SQL, EMPTY_SQL]  # her karar kayıtlı
     assert answer["label"] == "fallback" and answer["sql"] == EMPTY_SQL  # submit edilen ve çalışan son SQL
 

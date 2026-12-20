@@ -21,9 +21,7 @@ def summary(rows, wall_seconds):
           f" | label'lar: {labels}")
     searches = 0
     for row in rows:
-        for step in row.get("steps", []):
-            if step["tool"] == "search_values":
-                searches += 1
+        searches += tool_names(row).count("search_values")
     print(f"Search çağrısı: {searches}")
     approved, rejected = [], []
     for row in rows:
@@ -38,6 +36,17 @@ def summary(rows, wall_seconds):
             print(f"  soru {row['question_id']} evaluation model kullanılamadı: {row['evaluation_error'][:200]}")
         if "gold_error" in row:
             print(f"  soru {row['question_id']} gold hatası: {row['gold_error']}")
+
+
+def tool_names(row):
+    """Satırdaki tool call'ların adları, konuşmadan (messages). Konuşmayı taşımayan eski sonuç dosyalarında steps'ten."""
+    if "messages" not in row:
+        return [step["tool"] for step in row.get("steps", [])]
+    names = []
+    for message in row["messages"]:
+        for call in message.get("tool_calls") or []:
+            names.append(call["function"]["name"])
+    return names
 
 
 def table(paths):

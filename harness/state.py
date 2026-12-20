@@ -11,7 +11,7 @@ class Context:
     evidence: str
     db_path: str
     messages: list = field(default_factory=list)  # agent model'in gördüğü konuşma
-    steps: list = field(default_factory=list)  # her tool call ve sonucu (sonuç dosyasına)
+    steps: list = field(default_factory=list)  # her tool call ve sonucu (tekrar kuralı ve run.py'nin ekranı)
     calls: int = 0  # yapılan tool call sayısı
     cache: dict = field(default_factory=dict)  # execute_sql.sql_key(sql) → gerçek sonuç
     stuck: bool = False  # son çağrı reddedildi ya da tekrardı: sıradaki adım örneklenir
@@ -48,4 +48,4 @@ class Context:
         konuşmanın tamamı (experience log, eğitim verisi)."""
         return {"sql": sql, "label": label, "error_message": error_message, "tool_calls": self.calls, **self.stats,
                 "stop_reason": self.stop_reason, "evaluations": self.evaluations,
-                "evaluation_error": self.evaluation_error, "steps": self.steps, "messages": self.messages}
+                "evaluation_error": self.evaluation_error, "messages": self.messages}
