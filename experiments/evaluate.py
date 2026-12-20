@@ -31,11 +31,12 @@ from llm import client, prompts
 # ===== Değiştirilebilir =====
 # Argument'sız çalışınca (ör. IDE'de Run) bunlar kullanılır; komut satırında verilen argument bunları ezer.
 
-NAME = None  # --name: koşunun adı; None: split ve başlama zamanı. Aynı adla başlatılan koşu kaldığı yerden sürer
+NAME = "slm"  # --name: koşunun adı; None: split ve başlama zamanı. Aynı adla başlatılan koşu kaldığı yerden sürer
 # --questions: soru dosyası (proje köküne göre), ör. "data/bird/dev/test_220.json". data/bird/train/ altındaysa
 # (ör. "data/bird/train/train.json") train koşusudur: eğitim verisi toplanır, sonuç results/training/'e gider.
-QUESTIONS = "data/bird/dev/dev.json"
-LIMIT = None  # --limit: soruların sabit bir örneklemi, ör. 10; None: hepsi
+#  data/bird/dev/dev.json
+QUESTIONS = "data/bird/dev/test_220.json"
+LIMIT = 10  # --limit: soruların sabit bir örneklemi, ör. 10; None: hepsi
 MEMORY = True  # False ya da --no-memory: benzer çözülmüş sorular bağlama eklenmez (ablation)
 
 # ===== Sabitler =====
